@@ -4,6 +4,17 @@
   <img src="logo.png" alt="Saturn docs" width="168" />
 </p>
 
+## Two Saturn demos for the 4 MB RAM cartridge
+
+| Vespers · The Drowned Choir | Breakwater · The Last Express |
+|:---:|:---:|
+| [![Vespers, a candlelit procession and an antlered apparition](demos/ram/media/Vespers.webp)](demos/ram/media/Vespers.mp4?raw=true) | [![Breakwater, a gunfight on the platform and a slow-motion dive through debris](demos/ram/media/Breakwater.webp)](demos/ram/media/Breakwater.mp4?raw=true) |
+| [Watch with sound](demos/ram/media/Vespers.mp4?raw=true) · [Saturn disc](demos/ram/dist/VESPERS.zip) | [Watch with sound](demos/ram/media/Breakwater.mp4?raw=true) · [Saturn disc](demos/ram/dist/BREAKWATER.zip) |
+
+Each 64-second demo stores its motion data on a **4 MB expansion RAM cartridge**. Press **Start** and use **Left** or **Right** to step through the storm or the flying glass. Both discs have completed emulator tests. Hardware testing remains open. The recordings contain flashes, and Vespers includes a jump scare.
+
+[Scene guide, build instructions and controls](demos/ram/README.md) · [Test results](demos/ram/tests/README.md)
+
 ## Afterglow · A Sega Saturn hardware demo
 
 [![Watch Afterglow — animated excerpts from the opening, six studies and dual-SH-2 finale](demos/afterglow/media/preview.webp)](demos/afterglow/media/Afterglow.mp4?raw=true)

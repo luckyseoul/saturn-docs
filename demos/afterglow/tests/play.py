@@ -14,6 +14,7 @@ from PIL import Image
 
 core_path, limit, output = sys.argv[1:4]
 limit = int(limit)
+disc = Path(os.environ.get("DISC", "dist/AFTERGLOW.cue"))
 out = Path(output)
 out.mkdir(parents=True, exist_ok=True)
 interval = int(os.getenv("EVERY", "60"))
@@ -55,6 +56,22 @@ fmt = 0
 options = {
     k.encode(): v.encode() for k, v in (item.split("=", 1) for item in os.getenv("OPTIONS", "").split())
 }
+
+
+if "CART" in os.environ:
+    cart = os.environ["CART"]
+    options[b"beetle_saturn_cart"] = {
+        "1": b"Extended RAM (1MB)",
+        "4": b"Extended RAM (4MB)",
+        "0": b"None",
+        "backup": b"Backup Memory",
+    }[cart]
+    options[b"yabause_addon_cartridge"] = {
+        "1": b"1M_ram",
+        "4": b"4M_ram",
+        "0": b"none",
+        "backup": b"none",
+    }[cart]
 
 
 @cb(b, u, p)
@@ -168,14 +185,14 @@ with ExitStack() as streams:
     frame = 0
     core.retro_init()
     core.retro_load_game.restype = b
-    path = os.path.abspath("dist/AFTERGLOW.cue").encode()
+    path = os.path.abspath(disc).encode()
     if not core.retro_load_game(C.byref(Game(path, None, 0, None))):
         raise RuntimeError("disc load failed")
     core.retro_set_controller_port_device(0, 1)
     core.retro_get_memory_data.restype = p
     ram = core.retro_get_memory_data(2)
     if direct:
-        iso = Path("dist/AFTERGLOW.iso").read_bytes()
+        iso = disc.with_suffix(".iso").read_bytes()
 
         def extent(rec):
             return struct.unpack_from("<I4xI", iso, rec + 2)

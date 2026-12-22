@@ -34,3 +34,8 @@
 - Added [the demo and scene guide](demos/afterglow/README.md), a [single-track Saturn disc](demos/afterglow/dist/AFTERGLOW.zip), the [two-minute NTSC capture](demos/afterglow/media/Afterglow.mp4) and an [offline player with comparison frames](demos/afterglow/watch.html).
 - Checked a clean rebuild, the disc layout, 500,000 segment tests in both directions, NTSC and PAL program loops in Beetle Saturn, disc loading in Yabause, and all pad controls. [Verification notes](demos/afterglow/tests/README.md) distinguish emulator results from the pending physical-console test.
 - [Release checksums](demos/afterglow/SHA256SUMS) cover the disc, ZIP, video, preview and lossless stills. ISO SHA-256 `94934e6d1f1f1ce36c0c2b4fdfb070b9a710b09316346410b1bde937005db836`. Film SHA-256 `c4be32d476ca1364d7685770a2906f153c9022e697cc376b80ea8a5e1b7fa9e7`.
+
+### 4 MB expansion RAM demos
+
+- Added [Vespers and Breakwater](demos/ram/README.md), two independent 64-second Saturn programs with original stereo scores, downloadable discs and chaptered NTSC recordings. Both require the 4 MB RAM cartridge.
+- Verified clean rebuilds, 4 MB operation, refusal of three unsupported cartridge configurations, NTSC and PAL loops, controls, cached samples and Yabause disc boot. [Test results](demos/ram/tests/README.md) and [checksums](demos/ram/SHA256SUMS) cover the release. Physical Saturn tests remain open.

@@ -92,7 +92,7 @@ def save_stills(raw, companion, output):
         (output / f"{i}-c.png").write_bytes(comparison.read_bytes())
 
 
-def encode(raw, video, rate, path, output):
+def encode(raw, video, rate, path, output, *, size="1920:1344", bitrate="6100k"):
     # Stream the original pixels twice. Avoid an extra 6 GB intermediate.
     for stage in (1, 2):
         args = [
@@ -133,7 +133,7 @@ def encode(raw, video, rate, path, output):
             ]
         args += [
             "-vf",
-            "scale=1920:1344:flags=neighbor:out_color_matrix=bt709,format=yuv420p",
+            f"scale={size}:flags=neighbor:out_color_matrix=bt709,format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",
@@ -149,7 +149,7 @@ def encode(raw, video, rate, path, output):
             "-color_trc",
             "bt709",
             "-b:v",
-            "6100k",
+            bitrate,
             "-maxrate",
             "18000k",
             "-bufsize",

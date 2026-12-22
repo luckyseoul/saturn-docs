@@ -6,16 +6,27 @@ import sys
 import zipfile
 from pathlib import Path
 
-root = Path("build/cd")
+# Other Saturn studies can provide their own volume name and build directory.
+volume, work, product, title, peripheral = sys.argv[2:] or (
+    "AFTERGLOW",
+    "build",
+    "T-99901G",
+    "AFTERGLOW / SIX STUDIES FOR SEGA SATURN",
+    "J",
+)
+assert len(product) == 8 and len(volume) <= 32 and len(title) <= 112
+root = Path(work, "cd")
+header = Path(work, "IP.BIN")
 program = (root / "0.BIN").read_bytes()
 ip = bytearray(0x1100)
 ip[:0xD0] = (
     b"SEGA SEGASATURN SEGA TP KAISHA-A"
-    + b"T-99901G  V1.000"
+    + product.encode("ascii")
+    + b"  V1.000"
     + b"20261222CD-1/1  "
     + b"JTUE".ljust(16)
-    + b"J".ljust(16)
-    + b"AFTERGLOW / SIX STUDIES FOR SEGA SATURN".ljust(112)
+    + peripheral.encode("ascii").ljust(16)
+    + title.encode("ascii").ljust(112)
 )
 assert len(ip) == 0x1100
 struct.pack_into(">8I", ip, 0xE0, len(ip), 0x060FF000, 0, 0x060FC000, 0x06004000, len(program), 0, 0)
@@ -30,8 +41,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 assert p == 0xF00
 # PC-relative mov.l entry,r0 / jmp @r0 / nop / padding / first program
 ip[p : p + 12] = struct.pack(">4HI", 0xD001, 0x402B, 9, 9, 0x06004000)
-Path("build/IP.BIN").write_bytes(ip)
-target = Path("dist/AFTERGLOW.iso")
+header.write_bytes(ip)
+target = Path("dist", volume + ".iso")
 subprocess.run(
     [
         "genisoimage",
@@ -39,9 +50,9 @@ subprocess.run(
         "-sysid",
         "SEGA SEGASATURN",
         "-V",
-        "AFTERGLOW",
+        volume,
         "-G",
-        "build/IP.BIN",
+        str(header),
         "-o",
         str(target),
         str(root),
@@ -67,7 +78,7 @@ while disc[i]:
     i += disc[i]
 target.write_bytes(disc)
 target.with_suffix(".cue").write_text(
-    'FILE "AFTERGLOW.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n'
+    f'FILE "{target.name}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n'
 )
 # A single download. Both entries extract into the same directory.
 with zipfile.ZipFile(target.with_suffix(".zip"), "w") as bundle:
