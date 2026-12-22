@@ -22,3 +22,15 @@
 
 - Expanded offline mirror: SBL601, SGL (rar + unix-fixed), IP.BIN GNU src, compiler/psy-q, HSI/VCD/WGT tools, graphics/sound .sit packs.
 - Recreating public GitHub archive for historical continuity after accidental deletion.
+
+## 2026-12-22
+
+- Added BABAX’s VA0.5 Rev. 10 schematic from [RetroTechCollection](https://retrotechwiki.com/images/7/70/Sega_Saturn_VA0.5_Schematics.pdf). Rendered all three pages. SHA-256 `413106c80a5eba4c07343e676cedeed451a5effc6a77f138d782f617927dfe82`.
+- Documented [XL2’s dynamic shadows](software/ray-tracing.md) and included illustrative pseudocode.
+- The [Antime index](https://antime.kapsi.fi/sega/docs.html) matched the saved HTML byte for byte. [Exodus](https://techdocs.exodusemulator.com/Console/SegaSaturn/Software.html) still lists B20-1000 as missing.
+
+### Afterglow
+
+- Added [the demo and scene guide](demos/afterglow/README.md), a [single-track Saturn disc](demos/afterglow/dist/AFTERGLOW.zip), the [two-minute NTSC capture](demos/afterglow/media/Afterglow.mp4) and an [offline player with comparison frames](demos/afterglow/watch.html).
+- Checked a clean rebuild, the disc layout, 500,000 segment tests in both directions, NTSC and PAL program loops in Beetle Saturn, disc loading in Yabause, and all pad controls. [Verification notes](demos/afterglow/tests/README.md) distinguish emulator results from the pending physical-console test.
+- [Release checksums](demos/afterglow/SHA256SUMS) cover the disc, ZIP, video, preview and lossless stills. ISO SHA-256 `94934e6d1f1f1ce36c0c2b4fdfb070b9a710b09316346410b1bde937005db836`. Film SHA-256 `c4be32d476ca1364d7685770a2906f153c9022e697cc376b80ea8a5e1b7fa9e7`.

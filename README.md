@@ -4,6 +4,20 @@
   <img src="logo.png" alt="Saturn docs" width="168" />
 </p>
 
+## Afterglow · A Sega Saturn hardware demo
+
+<video controls playsinline preload="none" width="640" style="max-width:100%;height:auto" poster="demos/afterglow/media/preview.webp" src="demos/afterglow/media/Afterglow.mp4" aria-label="Afterglow, two-minute Sega Saturn demo with stereo music">
+
+[![Watch Afterglow — animated excerpts from the opening, six studies and dual-SH-2 finale](demos/afterglow/media/preview.webp)](demos/afterglow/media/Afterglow.mp4)
+
+</video>
+
+**[Watch the full two-minute capture with sound](demos/afterglow/media/Afterglow.mp4)** · [Saturn disc (ZIP)](demos/afterglow/dist/AFTERGLOW.zip) · [Source and scene guide](demos/afterglow/README.md)
+
+Watch light pass through a rotating crystal, follow translucent jellyfish over a reef and see moving pillars cast ray-traced shadows. The six studies also cover simultaneous RBG0 and RBG1 projection, scanline lighting and 640 × 448 interlace. Both SH-2s share the work in the chrome-knot finale.
+
+The **1920 × 1344** MP4 is a pixel-scaled Beetle Saturn capture with eight chapters and the original stereo score. The demo targets a standard Saturn with no expansion RAM. Testing so far is in emulators. Hold **C** on the Saturn pad to compare effects, or open [the offline player](demos/afterglow/watch.html) in a local checkout and drag the divider between matching frames.
+
 ## Purpose
 
 **Historical archival mirror** of Sega Saturn developer documentation and related tooling, so the materials remain available offline if upstream hosts disappear. Primary bulk is the Antime ST- / Hitachi / tools corpus under `files/`, plus index markdown for navigation.
@@ -25,6 +39,7 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 | Developer’s Documentation v2.50 (original Japanese) | [`files/ssddv25-jp/index.htm`](files/ssddv25-jp/index.htm) |
 | Developer’s Documentation Vol. 1 Rel. 1 (Japanese, A19-1000, 1996-04-20) | [`files/ssddv1-jp/HYOUSI.HTM`](files/ssddv1-jp/HYOUSI.HTM) |
 | Same Vol. 1, 2019 English translation | [`files/ssddv1-en/hyousi.htm`](files/ssddv1-en/hyousi.htm) |
+| VA0.5 main board and CD subsystem (BABAX) | [Rev. 10 schematic](files/service/Sega_Saturn_VA0.5_Schematics.pdf) |
 | Saturn PAL service manuals | [`files/service/`](files/service/) |
 
 ## Core Official Manuals (quick links)
@@ -81,6 +96,7 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 | Boot / IP.BIN | [`hardware/boot/ipbin.md`](hardware/boot/ipbin.md) | `ST-040`, Boot ROM |
 
 ## Software
+- [Ray tracing on Saturn](software/ray-tracing.md) — XL2’s BSP visibility tests and dynamic vertex shadows
 - SGL: [`software/sgl.md`](software/sgl.md) → `ST-237` / `ST-238`
 - SBL: [`software/sbl.md`](software/sbl.md)
 - Boot ROM: [`software/bootrom.md`](software/bootrom.md) → `ST-079B-R3-011895.pdf`
@@ -117,4 +133,8 @@ PAL service scans from the Exodus technical-docs Drive mirrors:
 
 `files/ssddv25/` includes `segahtml/info/hon/sh_dual.exe`, a small dual-SH sample that shipped inside that manual tree.
 
-Last updated: 2026-10-12 — v2.50 and Vol. 1 HTML manuals, plus PAL service scans. The 103 Antime PDFs are unchanged.
+## Community schematics
+
+[BABAX’s VA0.5 circuit schematic, Rev. 10](files/service/Sega_Saturn_VA0.5_Schematics.pdf) covers the main board and CD subsystem in three sheets. Check the board revision before using it for repairs. [RetroTechCollection](https://retrotechwiki.com/Sega_Saturn_VA0.5_Schematics) hosts the original PDF.
+
+Last updated 2026-12-22 — Afterglow demo and recording, VA0.5 schematic and XL2’s ray tracing method.
