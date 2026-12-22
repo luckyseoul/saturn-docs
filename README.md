@@ -6,17 +6,22 @@
 
 ## Afterglow · A Sega Saturn hardware demo
 
-<video controls playsinline preload="none" width="640" style="max-width:100%;height:auto" poster="demos/afterglow/media/preview.webp" src="demos/afterglow/media/Afterglow.mp4" aria-label="Afterglow, two-minute Sega Saturn demo with stereo music">
-
-[![Watch Afterglow — animated excerpts from the opening, six studies and dual-SH-2 finale](demos/afterglow/media/preview.webp)](demos/afterglow/media/Afterglow.mp4)
-
-</video>
+[![Watch Afterglow — animated excerpts from the opening, six studies and dual-SH-2 finale](demos/afterglow/media/preview.webp)](demos/afterglow/media/Afterglow.mp4?raw=true)
 
 **[Watch the full two-minute capture with sound](demos/afterglow/media/Afterglow.mp4)** · [Saturn disc (ZIP)](demos/afterglow/dist/AFTERGLOW.zip) · [Source and scene guide](demos/afterglow/README.md)
 
 Watch light pass through a rotating crystal, follow translucent jellyfish over a reef and see moving pillars cast ray-traced shadows. The six studies also cover simultaneous RBG0 and RBG1 projection, scanline lighting and 640 × 448 interlace. Both SH-2s share the work in the chrome-knot finale.
 
-The **1920 × 1344** MP4 is a pixel-scaled Beetle Saturn capture with eight chapters and the original stereo score. The demo targets a standard Saturn with no expansion RAM. Testing so far is in emulators. Hold **C** on the Saturn pad to compare effects, or open [the offline player](demos/afterglow/watch.html) in a local checkout and drag the divider between matching frames.
+The demo targets a standard Saturn with no expansion RAM. Testing so far is in emulators. Hold **C** on the Saturn pad to compare effects, or open [the offline player](demos/afterglow/watch.html) in a local checkout and drag the divider between matching frames.
+
+<details>
+<summary>1920 × 1344 recording and playback details</summary>
+
+The [full MP4](demos/afterglow/media/Afterglow.mp4?raw=true) is a pixel-scaled Beetle Saturn capture with eight chapters and the original stereo score. The recording preserves both fields of the 640 × 448 interlaced city scene.
+
+<video controls playsinline preload="none" width="640" style="max-width:100%;height:auto" poster="demos/afterglow/media/stills/0.png" src="demos/afterglow/media/Afterglow.mp4" aria-label="Afterglow, two-minute Sega Saturn demo with stereo music"></video>
+
+</details>
 
 ## Purpose
 
