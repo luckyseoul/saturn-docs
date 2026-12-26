@@ -39,3 +39,10 @@
 
 - Added [Vespers and Breakwater](demos/ram/README.md), two independent 64-second Saturn programs with original stereo scores, downloadable discs and chaptered NTSC recordings. Both require the 4 MB RAM cartridge.
 - Verified clean rebuilds, 4 MB operation, refusal of three unsupported cartridge configurations, NTSC and PAL loops, controls, cached samples and Yabause disc boot. [Test results](demos/ram/tests/README.md) and [checksums](demos/ram/SHA256SUMS) cover the release. Physical Saturn tests remain open.
+
+## 2026-12-25
+
+- Scanned X for new Sega Saturn techniques and docs.
+- Added [software/vdp2-maze.md](software/vdp2-maze.md) documenting Johannes Fetz’s 60 FPS textured 3D maze using VDP2 tile planes for walls/floor/ceiling (no environment polygons).
+- Added [software/recent-homebrew.md](software/recent-homebrew.md) with pointers to VDP2 ray tracing (Fetz), Janus 0.1 SDK (cheviman), and related late-2025 homebrew.
+- Updated README software section and last-updated note.

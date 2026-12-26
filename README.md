@@ -113,6 +113,8 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 
 ## Software
 - [Ray tracing on Saturn](software/ray-tracing.md) — XL2’s BSP visibility tests and dynamic vertex shadows
+- [VDP2 textured 3D maze](software/vdp2-maze.md) — Johannes Fetz / Jo Engine, 60 FPS no polygons for environment (Dec 2025)
+- [Recent homebrew techniques](software/recent-homebrew.md) — pointers to VDP2 ray tracing, Janus SDK, and other late-2025 finds from X
 - SGL: [`software/sgl.md`](software/sgl.md) → `ST-237` / `ST-238`
 - SBL: [`software/sbl.md`](software/sbl.md)
 - Boot ROM: [`software/bootrom.md`](software/bootrom.md) → `ST-079B-R3-011895.pdf`
@@ -153,4 +155,4 @@ PAL service scans from the Exodus technical-docs Drive mirrors:
 
 [BABAX’s VA0.5 circuit schematic, Rev. 10](files/service/Sega_Saturn_VA0.5_Schematics.pdf) covers the main board and CD subsystem in three sheets. Check the board revision before using it for repairs. [RetroTechCollection](https://retrotechwiki.com/Sega_Saturn_VA0.5_Schematics) hosts the original PDF.
 
-Last updated 2026-12-22 — Afterglow demo and recording, VA0.5 schematic and XL2’s ray tracing method.
+Last updated 2026-12-25 — Added VDP2 maze technique (Johannes Fetz) and recent homebrew pointers from X.
