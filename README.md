@@ -57,6 +57,8 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 | Same Vol. 1, 2019 English translation | [`files/ssddv1-en/hyousi.htm`](files/ssddv1-en/hyousi.htm) |
 | VA0.5 main board and CD subsystem (BABAX) | [Rev. 10 schematic](files/service/Sega_Saturn_VA0.5_Schematics.pdf) |
 | Saturn PAL service manuals | [`files/service/`](files/service/) |
+| Japanese community technical books (Yuma Ohgami) | [`files/community-jp/`](files/community-jp/) |
+| Jo Engine VDP2 notes and ray-tracing paper | [`files/joengine/`](files/joengine/) |
 
 ## Core Official Manuals (quick links)
 
@@ -113,8 +115,11 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 
 ## Software
 - [Ray tracing on Saturn](software/ray-tracing.md) — XL2’s BSP visibility tests and dynamic vertex shadows
-- [VDP2 textured 3D maze](software/vdp2-maze.md) — Johannes Fetz / Jo Engine, 60 FPS no polygons for environment (Dec 2025)
-- [Recent homebrew techniques](software/recent-homebrew.md) — pointers to VDP2 ray tracing, Janus SDK, and other late-2025 finds from X
+- [VDP2 textured 3D maze](software/vdp2-maze.md) — Johannes Fetz / Jo Engine, 60 FPS; walls are an RBG0 bitmap (Dec 2026)
+- [VDP2 ray tracing](software/vdp2-ray-tracing.md) — Jo Engine paper: precomputed `.RAY` coefficients drawn by the VDP2 at 60 FPS
+- [VDP2 3D rendering](software/vdp2-3d-rendering.md) — XL2 full VDP2 3D and VF3 proof of concept
+- [Recent homebrew techniques](software/recent-homebrew.md) — December 2026 finds from X, including Jo Engine 2026.14, dual SH-2 VF3, and related demos
+- [Japanese community technical books](software/japanese-community-docs.md) — Yuma Ohgami doujin PDFs
 - SGL: [`software/sgl.md`](software/sgl.md) → `ST-237` / `ST-238`
 - SBL: [`software/sbl.md`](software/sbl.md)
 - Boot ROM: [`software/bootrom.md`](software/bootrom.md) → `ST-079B-R3-011895.pdf`
@@ -155,4 +160,18 @@ PAL service scans from the Exodus technical-docs Drive mirrors:
 
 [BABAX’s VA0.5 circuit schematic, Rev. 10](files/service/Sega_Saturn_VA0.5_Schematics.pdf) covers the main board and CD subsystem in three sheets. Check the board revision before using it for repairs. [RetroTechCollection](https://retrotechwiki.com/Sega_Saturn_VA0.5_Schematics) hosts the original PDF.
 
-Last updated 2026-12-25 — Added VDP2 maze technique (Johannes Fetz) and recent homebrew pointers from X.
+## Japanese community technical books
+
+Yuma Ohgami (大神祐真), circle へにゃぺんて, https://yuma.ohgami.jp/. Japanese. Local copies under [`files/community-jp/`](files/community-jp/); checksums in [`files/community-jp/SHA256SUMS`](files/community-jp/SHA256SUMS). Full notes: [`software/japanese-community-docs.md`](software/japanese-community-docs.md).
+
+| Book | Language | Local PDF | Original |
+|------|----------|-----------|----------|
+| セガサターンCDシステムのうすい本 | Japanese | [`Understanding-the-Sega-Saturn2.pdf`](files/community-jp/Understanding-the-Sega-Saturn2.pdf) | https://yuma.ohgami.jp/Understanding-the-Sega-Saturn2.pdf |
+| セガサターンとMIDIで通信する本 | Japanese | [`Communicating-Sega-Saturn-MIDI.pdf`](files/community-jp/Communicating-Sega-Saturn-MIDI.pdf) | https://yuma.ohgami.jp/Communicating-Sega-Saturn-MIDI.pdf |
+| セガサターン自作シンセサイザー読本 | Japanese | [`Understanding-the-Sega-Saturn4.pdf`](files/community-jp/Understanding-the-Sega-Saturn4.pdf) | https://yuma.ohgami.jp/Understanding-the-Sega-Saturn4.pdf |
+| セガサターンタイル描画のうすい本 | Japanese | [`Understanding-the-Sega-Saturn5.pdf`](files/community-jp/Understanding-the-Sega-Saturn5.pdf) | https://yuma.ohgami.jp/Understanding-the-Sega-Saturn5.pdf |
+| エミュレータのコードを読んでわかるセガサターン | Japanese | [`Understanding-the-Sega-Saturn.pdf`](files/community-jp/Understanding-the-Sega-Saturn.pdf) | https://yuma.ohgami.jp/Understanding-the-Sega-Saturn.pdf |
+
+Further reading (overview; no extra technical detail confirmed): [`A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf`](files/community-jp/A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf) — https://yuma.ohgami.jp/A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf
+
+Last updated 2026-12-27 — Holiday X techniques, VDP2 maze erratum, Jo Engine 2026.14 notes, and Japanese community books.

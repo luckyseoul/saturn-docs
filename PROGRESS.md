@@ -46,3 +46,14 @@
 - Added [software/vdp2-maze.md](software/vdp2-maze.md) documenting Johannes Fetz’s 60 FPS textured 3D maze using VDP2 tile planes for walls/floor/ceiling (no environment polygons).
 - Added [software/recent-homebrew.md](software/recent-homebrew.md) with pointers to VDP2 ray tracing (Fetz), Janus 0.1 SDK (cheviman), and related late-2025 homebrew.
 - Updated README software section and last-updated note.
+
+## 2026-12-27
+
+- Corrected [software/vdp2-maze.md](software/vdp2-maze.md): Johannes Fetz’s 25 December 2026 erratum says the walls are a bitmap in RBG0; floor and ceiling are on RBG1. Added the Jo Engine bank layout and the ~4 ms per frame cost. Fixed December 2025 dates that belong to December 2026.
+- Added [software/vdp2-ray-tracing.md](software/vdp2-ray-tracing.md) from Fetz’s 17-page paper “Ray Tracing with the VDP2 of the Sega Saturn” (24 December 2026).
+- Added [software/vdp2-3d-rendering.md](software/vdp2-3d-rendering.md) for XL2’s full VDP2 3D video and VF3 proof of concept.
+- Expanded [software/recent-homebrew.md](software/recent-homebrew.md) with Jo Engine 2026.14, VDP1 LUT Gouraud, dual SH-2 VF3, SCU-DSP lighting, Ridge Racer Type 4 glows, software-rendered Doom, Sonic Adventure VMU work, Quake II / Slavedrive, SAROO KOF ’97, and unverified leads.
+- Documented VDP1 lookup-table Gouraud on 4-bit textures in [hardware/vdp1.md](hardware/vdp1.md), citing the mirrored v2.50 page `p06_37`, the @yukizokin thread, and @zeronecool’s real-hardware confirmation.
+- Filled [reverse-engineering/quirks.md](reverse-engineering/quirks.md) from Jo Engine console-versus-emulator notes and the MIDI status-byte read quirk.
+- Expanded [hardware/vdp2/modes.md](hardware/vdp2/modes.md), [hardware/cdblock.md](hardware/cdblock.md), [hardware/scsp.md](hardware/scsp.md), and [tools/emulators.md](tools/emulators.md).
+- Mirrored Yuma Ohgami’s Japanese technical books under `files/community-jp/` and Jo Engine notes plus the ray-tracing paper under `files/joengine/`. Index: [software/japanese-community-docs.md](software/japanese-community-docs.md).

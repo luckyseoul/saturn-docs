@@ -38,3 +38,7 @@ For a Saturn implementation, the [VDP1 manual](../files/ST-013-R3-061694.pdf) de
 | ![The near pillar blocks light reaching the stone floor](../demos/afterglow/media/stills/6.png) | ![Light reaches the same vertices behind the pillar](../demos/afterglow/media/stills/6-c.png) |
 
 This is an independent implementation of the vertex visibility idea. Four boxes make a direct test inexpensive, so the [SH-2 lighting code](../demos/afterglow/src/shadow.c) can revisit the relevant vertices each update. The [segment test](../demos/afterglow/src/shadow.h) uses integer separating axes. If the segment and the box are separated on any tested axis, the pillar cannot shadow the vertex. The [host test](../demos/afterglow/tests/segments.c) compares that predicate in both directions against a separate slab intersection implementation.
+
+## Later VDP2 work
+
+XL2’s December 2026 videos draw 3D backgrounds with the VDP2 (RBG0 as a blitter; VF3 proof of concept with a coefficient table). See [vdp2-3d-rendering.md](vdp2-3d-rendering.md). Jo Engine’s precomputed VDP2 ray tracing is in [vdp2-ray-tracing.md](vdp2-ray-tracing.md).
