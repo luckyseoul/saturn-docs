@@ -4,6 +4,19 @@
   <img src="logo.png" alt="Saturn docs" width="168" />
 </p>
 
+## ChromaLift · Motion video on a stock Saturn
+
+| Big Buck Bunny · 24 fps | Breakwater · 24 fps | Vespers · 30 fps |
+|:---:|:---:|:---:|
+| [![Sunlit grass and a stream](demos/video/media/BUNNY24.png)](demos/video/media/BUNNY24.mp4?raw=true) | [![A dive through the station](demos/video/media/BREAK24.png)](demos/video/media/BREAK24.mp4?raw=true) | [![A choir silhouetted against stained glass](demos/video/media/VESPERS30.png)](demos/video/media/VESPERS30.mp4?raw=true) |
+| [Watch](demos/video/media/BUNNY24.mp4?raw=true) · [Saturn disc](demos/video/dist/BUNNY24.zip) | [Watch](demos/video/media/BREAK24.mp4?raw=true) · [Saturn disc](demos/video/dist/BREAK24.zip) | [Watch](demos/video/media/VESPERS30.mp4?raw=true) · [Saturn disc](demos/video/dist/VESPERS30.zip) |
+
+The two SH-2s reconstruct brightness and colour. VDP2 combines them at **320 × 224**, while the 68000 decodes stereo sound. All five discs play directly from the CD image without an MPEG or RAM cartridge. These recordings show Beetle Saturn output. Physical hardware tests remain open.
+
+Compare the same Breakwater shot at [15 fps](demos/video/media/BREAK15.mp4?raw=true) and [24 fps](demos/video/media/BREAK24.mp4?raw=true), or watch [Vespers at 25 fps on PAL](demos/video/media/VESPERS25.mp4?raw=true). Breakwater and Vespers contain flashes. [Big Buck Bunny](https://www.bigbuckbunny.org/) © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cropped and re-encoded.
+
+**[Five discs and quick profiles](demos/video/README.md)** · [How ChromaLift works](software/chromalift.md) · [Tests and timings](demos/video/tests/README.md) · [Offline pixel inspector](demos/video/watch.html)
+
 ## Two Saturn demos for the 4 MB RAM cartridge
 
 | Vespers · The Drowned Choir | Breakwater · The Last Express |
@@ -114,6 +127,7 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 | Boot / IP.BIN | [`hardware/boot/ipbin.md`](hardware/boot/ipbin.md) | `ST-040`, Boot ROM |
 
 ## Software
+- [ChromaLift video decoding](software/chromalift.md) — dual SH-2 prediction, VDP2 additive colour and stereo ADPCM
 - [Ray tracing on Saturn](software/ray-tracing.md) — XL2’s BSP visibility tests and dynamic vertex shadows
 - [VDP2 textured 3D maze](software/vdp2-maze.md) — Johannes Fetz / Jo Engine, 60 FPS; walls are an RBG0 bitmap (Dec 2026)
 - [VDP2 ray tracing](software/vdp2-ray-tracing.md) — Jo Engine paper: precomputed `.RAY` coefficients drawn by the VDP2 at 60 FPS
@@ -174,4 +188,4 @@ Yuma Ohgami (大神祐真), circle へにゃぺんて, https://yuma.ohgami.jp/. 
 
 Further reading (overview; no extra technical detail confirmed): [`A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf`](files/community-jp/A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf) — https://yuma.ohgami.jp/A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf
 
-Last updated 2026-12-27 — Holiday X techniques, VDP2 maze erratum, Jo Engine 2026.14 notes, and Japanese community books.
+Last updated 2026-12-28 — ChromaLift video decoding, encoder profiles, Saturn disc images and playback measurements.

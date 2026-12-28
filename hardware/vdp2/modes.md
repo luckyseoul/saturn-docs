@@ -20,6 +20,10 @@ Notes below are from Jo Engine’s “The memory of the VDP2” (English). Local
 
 Maze use of RBG0 as a bitmap and RBG1 for floor and ceiling: [`software/vdp2-maze.md`](../../software/vdp2-maze.md). Ray-traced pictures stored as RBG0 coefficients: [`software/vdp2-ray-tracing.md`](../../software/vdp2-ray-tracing.md). XL2’s RBG0 3D work: [`software/vdp2-3d-rendering.md`](../../software/vdp2-3d-rendering.md). Console-only picture faults: [`reverse-engineering/quirks.md`](../../reverse-engineering/quirks.md).
 
+## Motion video using two indexed bitmaps
+
+[ChromaLift](../../software/chromalift.md) places 320 × 224 brightness and 160 × 112 colour side by side in each 512 × 256 bitmap. NBG0 reads the brightness indices at unit scale. NBG1 reads from column 320 at half steps in both directions. The SH-2s subtract a per-colour lift before writing the brightness plane, so VDP2 can reproduce signed colour differences with additive colour calculation. The [worked pixel](../../software/chromalift.md#one-pixel) and [register settings](../../software/chromalift.md#one-picture-per-vram-bank) show the complete path.
+
 ## Japanese tile-drawing walkthrough
 
 大神祐真 (Yuma Ohgami), セガサターンタイル描画のうすい本 (“A thin book on Sega Saturn tile drawing”), 40 pages, 2024-11-02. Japanese. Traces VDP2 tile drawing through Yabause using Jo Engine samples.
