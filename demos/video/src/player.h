@@ -18,6 +18,8 @@ typedef struct {
     u16 w, h;
     u32 fps, frames, rate, spf, pitch, sectors, lead;
     u16 x0, y0, x1, y1; // picture without its black bars
+    u32 preload; // optional sector count in the v2 header padding, zero means 80
+    u32 zero_chroma; // 1 when every decoded chroma index is zero, otherwise 0
 } Header;
 typedef struct {
     u32 go, done;   // frame number + 1
@@ -28,7 +30,7 @@ typedef struct {
 } Job;
 
 int cd_init(void);
-int cd_find(const char *name, void *work);
+int cd_find(const char *name, void *work, u32 *bytes);
 void cd_read(int lba, int n, void *dst);
 void cd_play(int lba, int n);
 int cd_ready(void);

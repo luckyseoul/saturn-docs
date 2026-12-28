@@ -209,6 +209,10 @@ for r in reversed(SAVE):
     e(f"    mov.l @r15+,{r}")
 e("    rts\n    nop")
 e("    .align 1\n9:  .word 4096")
+# Iterate TL, TR, BL, BR in one loop to keep the SH-2 instruction cache hot.
+# SCRY is 256-byte aligned. Each quadrant starts at +0, +8, +128 or +136.
+# After advancing a word, bit 2 selects the right block. Bit 6 is set only
+# after the lower pair. The final delay-slot add is harmless (r5 is dead).
 e("""    .align 4
 quad:
     mov.b @r4+,r7
@@ -221,19 +225,18 @@ quad:
     bt/s 1f
     shll8 r7
     mov.b @r4+,r13
-1:""")
-for k in range(4):
-    e(f"""    rotl r7
+1:
+7:  rotl r7
     rotl r7
     mov r7,r0
     and #3,r0
     tst r0,r0
-    bt {k}5f
+    bt 5f
     cmp/eq #3,r0
-    bf/s {k}3f
+    bf/s 3f
     mov.l @r5,r8
     mov r13,r0
-{k}3:
+3:
     mov r0,r3
     mov.l @(16,r5),r9
     shll8 r3
@@ -243,7 +246,7 @@ for k in range(4):
     shll2 r3
     neg r3,r3
     add r6,r3
-{k}4:
+4:
     mov.b @r4+,r1
     extu.b r1,r1
     shll2 r1
@@ -258,15 +261,19 @@ for k in range(4):
     mov.l @r1,r12
     add r2,r10
     dt r0
-    bf/s {k}4b
+    bf/s 4b
     add r12,r11
     mov.l r8,@r5
     mov.l r9,@(16,r5)
     mov.l r10,@(32,r5)
     mov.l r11,@(48,r5)
-{k}5:""")
-    if k < 3:
-        e(f"    add #{[4, 60, 4][k]},r5")
+5:  add #4,r5
+    mov r5,r0
+    tst #4,r0
+    bf 7b
+    tst #64,r0
+    bt/s 7b
+    add #56,r5""")
 e("    rts\n    nop")
 
 # ---- chroma patches: r4 stream, r5 scratch chroma (8 bytes per row), r6 coarse book (fine book follows) ---------
@@ -292,15 +299,15 @@ ADD = """    mov.b @r4+,r1
     mov.l @r1,r12
     add r2,r10
     add r12,r11"""
-for k in range(4):
-    e(f"""    rotl r7
+# SCRC is 64-byte aligned. The lower pair starts 32 bytes below the first.
+e("""7:  rotl r7
     rotl r7
     mov r7,r0
     and #3,r0
     tst r0,r0
-    bt {k}5f
+    bt 5f
     cmp/eq #3,r0
-    bf/s {k}2f
+    bf/s 2f
     mov.l @r5,r8
     mov.b @r4+,r8
     extu.b r8,r8
@@ -312,28 +319,32 @@ for k in range(4):
     or r1,r8
     mov r8,r9
     mov r8,r10
-    bra {k}3f
+    bra 3f
     mov r8,r11
-{k}2:
+2:
     mov.l @(8,r5),r9
     cmp/eq #1,r0
     mov.l @(16,r5),r10
-    bt/s {k}4f
+    bt/s 4f
     mov.l @(24,r5),r11""")
-    e(f"{k}3:")
-    e(ADD.format(book="r6"))
-    e("    cmp/eq #3,r0")
-    e(f"    bt {k}6f")
-    e(f"{k}4:")
-    e(ADD.format(book="r13"))
-    e(f"""{k}6:
+e("3:")
+e(ADD.format(book="r6"))
+e("    cmp/eq #3,r0")
+e("    bt 6f")
+e("4:")
+e(ADD.format(book="r13"))
+e("""6:
     mov.l r8,@r5
     mov.l r9,@(8,r5)
     mov.l r10,@(16,r5)
     mov.l r11,@(24,r5)
-{k}5:""")
-    if k < 3:
-        e(f"    add #{[4, 28, 4][k]},r5")
+5:  add #4,r5
+    mov r5,r0
+    tst #4,r0
+    bf 7b
+    tst #32,r0
+    bt/s 7b
+    add #24,r5""")
 e("    mov r4,r0")
 for r in reversed(SAVE):
     e(f"    mov.l @r15+,{r}")
@@ -362,20 +373,19 @@ for name, ys, cs, both in (("put_scratch", 16, 8, True), ("put_ref", 320, 160, T
     else:
         e("    mov.w 8f,r0\n    mov r4,r8\n    add r0,r8")
     e("    mov #8,r13\n1:")
+    # LIFT points to the middle of the two signed halves. Interleave each
+    # signed byte load with a luma read, then use the doubled index directly.
     for i in range(4):
         d = i * 4
         e(f"""    mov.b @r5+,r0
-    mov.b @r5+,r1
-    extu.b r0,r0
-    shll r0
-    extu.b r1,r1
-    mov.w @(r0,r7),r14
-    mov r1,r0
-    shll r0
     mov.l @r4+,r2
-    shll16 r14
-    mov.w @(r0,r7),r1
+    shll r0
+    mov.w @(r0,r7),r14
+    mov.b @r5+,r0
     mov.l @r8+,r3
+    shll r0
+    mov.w @(r0,r7),r1
+    shll16 r14
     or r1,r14
 {f"    mov.l r2,@({d},r9)" if both else ""}
     sub r14,r2
@@ -410,19 +420,11 @@ for name, ys, cs, both in (("put_scratch", 16, 8, True), ("put_ref", 320, 160, T
     mov.l r1,@(4,r11)""")
     if cs == 160:
         e("    add r2,r5")
-    e(
-        """    add r3,r9
-    add r3,r11
-    dt r13
-    bf/s 2b
-    add r2,r11""".replace("    add r3,r11\n", "    add r10,r11\n").replace("add r2,r11", "nop")
-        if False
-        else """    add r3,r9
+    e("""    add r3,r9
     mov.w 7f,r0
     dt r13
     bf/s 2b
-    add r0,r11"""
-    )
+    add r0,r11""")
     for r in reversed(SAVE):
         e(f"    mov.l @r15+,{r}")
     e("""    rts

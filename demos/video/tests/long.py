@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 import numpy as np
-from saturn import Movie, Saturn, sound_lag, symbol
+from svid import Movie
+from saturn import Saturn, sound_lag
 
 name, times = sys.argv[1], int(sys.argv[2])
 shift = int(sys.argv[3]) if len(sys.argv) > 3 else 0
@@ -49,27 +50,23 @@ subprocess.check_call(["cp", "build/player.bin", "build/LONG/cd/0.BIN"])
 subprocess.check_call(["mv", "build/long/MOVIE.VID", "build/LONG/cd/MOVIE.VID"])
 disc = ["../afterglow/tools/disc.py", "../../files/IPGNUSRC.zip", "LONG", "build/LONG", "T-99904G", "LONG", "J"]
 subprocess.check_call([sys.executable, *disc])
-shown = symbol("_shown")
-s = Saturn("dist/LONG.cue", wav="build/LONG.wav")
+s = Saturn("dist/LONG.cue")
+s.keep_audio = True
 when, prev = {}, 0
-while True:
-    s.step()
-    n = struct.unpack(">I", s.peek(shown, 4))[0]
+for t in s.playback(total):
+    n = t[8]
     if n and n != prev:
         when[n - 1] = len(s.pcm) // 4
     prev = n
-    t = s.trace()
-    if t[0] == 0x600D or t[0] & 0xFF00 == 0xBA00:
-        break
-got = np.frombuffer(bytes(s.pcm), "<i2").reshape(-1, 2).astype(np.float32)
+got = np.frombuffer(s.pcm, "<i2").reshape(-1, 2)
 s.close()
 print(f"{len(when)} of {total} frames shown, {total / m.fps / 60:.1f} minutes, {t[5]} late")
-src = np.fromfile(m.ref + ".pcm", "<i2").reshape(-1, 2).astype(np.float32)
+src = m.audio()
 worst = 0
 for n in range(m.fps, total - 2 * m.fps, max(1, total // 12)):
     n -= max(0, n % m.frames - (m.frames - 2 * m.fps))
     ms, q = sound_lag(got[:, 0], when[n], src[:, 0], m.rate, n % m.frames * m.spf)
+    assert q > 0.5, (n, ms, q)
     worst = max(worst, abs(ms))
     print(f"  minute {n / m.fps / 60:5.2f}: sound {ms:+5.1f} ms (match {q:.3f})")
-subprocess.check_call(["rm", "-rf", "build/LONG", "build/LONG.wav", "dist/LONG.zip"])
 sys.exit(len(when) != total or t[5] > 0 or worst > 20)

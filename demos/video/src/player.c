@@ -1,5 +1,4 @@
-// Full screen motion video on a stock Saturn. Luma on NBG0, half resolution chroma on NBG1, added by
-// VDP2.
+// ChromaLift. VDP2 adds full-resolution lifted luma and half-resolution colour.
 #include "player.h"
 
 typedef struct {
@@ -36,6 +35,7 @@ __attribute__((interrupt_handler)) static void vblank(void) {
             if (!shown)
                 V2(0) = 0x8000, first = field, snd_start();
             shown++;
+            TRACE[8] = shown;
         }
     }
     if (shown)
@@ -66,18 +66,22 @@ static void video_init(void) {
     V2(0x20) = 0x0303;
 }
 
+static Header hd;
+static inline void row(const Frame *f, int r) {
 #ifdef SLOW
-// Test build only: stretch every block row by SLOW percent on both CPUs.
-static void row(const Frame *f, int r) {
+    // Test build only: stretch every block row by SLOW percent on both CPUs.
     int t = ticks();
-    decode_row(f, r);
+#endif
+    if (hd.zero_chroma)
+        decode_gray(f, r);
+    else
+        decode_row(f, r);
+#ifdef SLOW
     int d = (ticks() - t) & 65535, e = d + d * SLOW / 100;
     while (((ticks() - t) & 65535) < e) {
     }
-}
-#else
-#define row decode_row
 #endif
+}
 
 void worker(void) {
     IO8(0xfffffe16) = 1;
@@ -154,8 +158,14 @@ static int pad(void) {
     return e;
 }
 
-static Header hd;
-static int dual = 1, meter;
+static int meter;
+static void fail(int code, int bgr) __attribute__((noreturn));
+
+// Round to the nearest field. At 25 fps on PAL, truncation would shorten the
+// very first picture to one field even though the cadence is almost exactly two.
+static inline u32 due(u32 first_field, u32 fpf, unsigned frame) {
+    return first_field + (u32)(((unsigned long long)frame * fpf + 0x8000) >> 16);
+}
 
 static void play(int lba) {
     const int frames = hd.frames, spf = hd.spf, pal = V2(4) & 1;
@@ -165,14 +175,15 @@ static void play(int lba) {
     static u32 pals[PAGES][256];
     IO32(0x25fe00a0) = 0xbfff;
     field = late = ready = shown = 0;
+    TRACE[1] = TRACE[5] = TRACE[8] = 0;
     rd = wrs = 0, left = hd.sectors;
     for (int i = 0; i < 6; i++)
         for (int j = 0; j < MBW * MBH; j++)
             ((u16 *)NOCACHE(VERS(i)))[j] = 0xffff - i;
     snd_init(spf, hd.pitch, fpf);
     cd_play(lba + 18, left);
-    while (left && wrs < 80)
-        feed(); // half a second of head start
+    while (left && wrs < (hd.preload ? hd.preload : 80))
+        feed(); // let a movie with a costly opening request a longer head start
     IO32(0x25fe00a0) = 0xbffe;
     u32 due0 = 0;
     int m = 0, s = 0, clean = 0;
@@ -182,12 +193,23 @@ static void play(int lba) {
             feed();
             u32 have = wrs * 2048 - rd;
             c = (const u32 *)(RING + rd % (RSEC * 2048));
-            if (n - shown < PAGES - (shown > 0) && have >= 8 && have >= ((const u32 *)NOCACHE(c))[0])
+            if (have < 8) {
+                if (!left)
+                    fail(3, 0x03ff);
+                continue;
+            }
+            u32 need = ((const u32 *)NOCACHE(c))[0];
+            if (need < 8 || need >= MSEC * 2048 || (need & 3) || (!left && need > have))
+                fail(3, 0x03ff);
+            if (n - shown < PAGES - (shown > 0) && have >= need)
                 break;
         }
         purge();
         int t0 = ticks();
         u32 size = c[0], flags = c[1] >> 16, ab = c[1] & 0xffff;
+        if (flags > 1 || (!n && !flags) || ab != (n ? 1u : 1 + hd.lead) * (spf + 8) ||
+            size < 8 + flags * 1280 + ab + 2 * MBH)
+            fail(3, 0x03ff);
         const u8 *p = (const u8 *)(c + 2), *lift = 0;
         int k = n & 1, g = n % PAGES;
         queue[g].pal = 0;
@@ -215,11 +237,9 @@ static void play(int lba) {
                    n + 1};
         JOB->mrow = JOB->sown = -1;
         JOB->srow = MBH;
-        if (dual) {
-            *(Frame *)&JOB->f = f;
-            JOB->lift = (u32)lift;
-            JOB->go++;
-        }
+        JOB->f = f;
+        JOB->lift = (u32)lift;
+        JOB->go++;
         for (int a = ab / (spf + 8); a > 0; a--, p += spf + 8)
             snd_block(p);
         int t1 = ticks(), own = 0;
@@ -235,13 +255,15 @@ static void play(int lba) {
             own++;
         }
         int t2 = ticks();
-        if (dual)
-            while (JOB->done != JOB->go) {
-            }
+        while (JOB->done != JOB->go) {
+        }
         int t3 = ticks();
         if (pad() & 0x20)
             meter ^= 1, clean = PAGES;
-        const int left = (hd.x0 + 19) & ~3, top = hd.y0 + 12;
+        // Keep the meter and its restore pass inside the luma bitmap even
+        // when the detected picture is a small region near an edge.
+        const int left = hd.x0 > 144 ? W - 160 : (hd.x0 + 19) & ~3;
+        const int top = hd.y0 > H - 22 ? H - 10 : hd.y0 + 12;
         if (meter) {
             int v[5] = {n, late, m, s, (int)(wrs * 2048 - rd) >> 10};
             meter_draw(g, left, top, v, 5);
@@ -257,29 +279,32 @@ static void play(int lba) {
         int bm = (t2 - t0) & 65535, bs = JOB->ticks;
         m += (bm * 100 / tick - m) / 4, s += (bs * 100 / tick - s) / 4;
         rd += size;
-        TRACE[1] = n + 1;
-        TRACE[2] = (t3 - t0) & 65535; // wall time of this frame
-        TRACE[3] = bm << 16 | bs;     // busy time per CPU
-        TRACE[4] =
-            ((t1 - t0) & 65535) << 16 | own << 8 | JOB->rows; // audio time, rows done by each CPU
+        // A field can contain several completions during pre-roll. Keep four
+        // samples below the program at 0x06004000 and publish the count last.
+        volatile u32 *sample = TRACE + 12 + (n & 3) * 4;
+        sample[0] = (t3 - t0) & 65535; // elapsed timer ticks
+        sample[1] = bm << 16 | bs;     // busy time per CPU
+        sample[2] = ((t1 - t0) & 65535) << 16 | own << 8 | JOB->rows;
+        sample[3] = wrs * 2048 - rd;
         TRACE[5] = late;
-        TRACE[6] = wrs * 2048 - rd;
         TRACE[7] = n + 1 - shown; // frames in hand
+        TRACE[1] = n + 1;
         if (n == 2 || n == frames - 1)
             if (!due0) { // three pictures ready: start the clock
                 due0 = field + 2;
                 for (int i = 0; i <= n; i++)
-                    queue[i].due = due0 + (u32)(((unsigned long long)i * fpf) >> 16);
+                    queue[i].due = due(due0, fpf, i);
                 ready = n + 1;
                 continue;
             }
         if (due0) {
-            queue[g].due = due0 + (u32)(((unsigned long long)n * fpf) >> 16);
+            queue[g].due = due(due0, fpf, n);
             ready = n + 1;
         }
     }
     while (shown < frames) {
     }
+    TRACE[5] = late; // include the last queued presentations
     for (u32 e = field + 12; (s32)(field - e) < 0;) {
     }
     snd_stop();
@@ -298,7 +323,7 @@ static void fail(int code, int bgr) {
 
 int main(void) {
     TRACE[0] = 1;
-    for (int i = 1; i < 8; i++)
+    for (int i = 1; i < 9; i++)
         TRACE[i] = 0;
     IO32(0x25fe00a0) = 0xbfff;
     video_init();
@@ -316,12 +341,21 @@ int main(void) {
     if (cd_init())
         fail(1, 0x001f); // red: the drive does not accept the disc
     TRACE[0] = 3;
-    int lba = cd_find("MOVIE.VID", (void *)RING);
+    u32 bytes;
+    int lba = cd_find("MOVIE.VID", (void *)RING, &bytes);
     if (!lba)
         fail(2, 0x7c00); // blue: no MOVIE.VID on it
+    if (bytes < 19 * 2048 || (bytes & 2047))
+        fail(3, 0x03ff);
     cd_read(lba, 18, (void *)RING);
     hd = *(Header *)NOCACHE(RING);
-    if (hd.magic != 0x53564944 || hd.version != 2)
+    if (hd.magic != 0x53564944 || hd.version != 2 || hd.w != W || hd.h != H || !hd.frames ||
+        hd.sectors != bytes / 2048 - 18 || hd.lead != 4 || hd.preload > RSEC ||
+        hd.zero_chroma > 1 ||
+        (hd.preload && hd.preload < 80) || hd.x0 >= hd.x1 || hd.x1 > W ||
+        hd.y0 >= hd.y1 || hd.y1 > H || hd.rate != hd.fps * hd.spf ||
+        !((hd.fps == 15 && hd.spf == 2304) || (hd.fps == 24 && hd.spf == 1344) ||
+          (hd.fps == 25 && hd.spf == 1360) || (hd.fps == 30 && hd.spf == 1152)))
         fail(3, 0x03ff); // yellow: MOVIE.VID is something else
     V2(0xc0) = hd.x0 * 2, V2(0xc2) = hd.y0;
     V2(0xc4) = hd.x1 * 2 - 2, V2(0xc6) = hd.y1 - 1;
@@ -331,6 +365,11 @@ int main(void) {
         IO32(0x25f00000 + i * 4) = *s++;
     for (int i = 0; i < 8192; i++)
         ((u32 *)NOCACHE(BOOKS))[i] = *s++;
+    // video_init already cleared all four colour pages. Clear both work
+    // RAM references too, including on a cold boot with unknown RAM contents.
+    if (hd.zero_chroma)
+        for (u32 a = REFC(0); a < REFC(2); a += 4)
+            IO32(a | 0x20000000) = 0;
     TRACE[0] = 4;
     smpc(3);
     JOB->go = JOB->done = JOB->alive = 0;

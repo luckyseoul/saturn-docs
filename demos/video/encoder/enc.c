@@ -1,4 +1,4 @@
-// Saturn video prototype encoder: motion compensation + multi-stage 4x4 codebook patches.
+// ChromaLift encoder. Motion compensation and multi-stage 4x4 codebook patches.
 // Closed loop, RD optimised, bit exact with the SH-2 decoder's packed 32-bit arithmetic.
 #include <immintrin.h>
 #include <math.h>
@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "chromalift.h"
 
 typedef uint8_t u8;
 typedef uint16_t u16;
@@ -27,6 +28,7 @@ static const float TH[YS] = {22, 14, 9, 5.5, 3, 0}; // rough rms served by each 
 #define YSC (219.0 / 255.0)
 
 static int NF;
+static int monochrome;
 static u8 *rgb;        // source
 static u8 *Yt;         // target luma code
 static float *Ut, *Vt; // target chroma, in index units
@@ -39,7 +41,7 @@ typedef struct {
     u8 mt[256];    // luma lift needed by a chroma code
     u8 pc[256][3]; // chroma palette
 } Scene;
-static Scene scenes[256];
+static Scene *scenes;
 static int nsc;
 static Scene *S_; // scene of the frame being coded
 #define MT (S_->mt)
@@ -304,7 +306,7 @@ static inline int mvok(int x, int y, int mx, int my, int n) {
 // Luma residual for a predicted MB. Returns distortion, adds bytes.
 // Per 8x8: one byte of 2-bit codes (0, 1, 2 patches, 3 = heavy). A shared count (3..YS) follows if any
 // block is heavy.
-static double luma(MB *m, const u8 *t, double lam, int M, int intra) {
+static double luma(MB *m, const u8 *t, double lam, int M) {
     double D = 0;
     for (int q = 0; q < 4; q++) {
         Atom b[4][YS + 1];
@@ -577,6 +579,8 @@ static double chroma(MB *m, int q, const float *ut, const float *vt, double lam,
 
 // same chroma metric for blocks that are kept as they are
 static double cerr(const u8 *c, const float *tu, const float *tv) {
+    if (monochrome)
+        return 0;
     double D = 0;
     for (int q = 0; q < 4; q++) {
         float mu = 0, mv = 0, wu = 0, wv = 0, e = 0;
@@ -593,6 +597,19 @@ static double cerr(const u8 *c, const float *tu, const float *tv) {
     return D * wc;
 }
 static double chroma4(MB *m, const float *ut, const float *vt, double lam, int force_dc) {
+    if (monochrome) {
+        // Index zero is neutral. Intra blocks still initialise all four
+        // quarters with a flat code and the reserved zero patch.
+        memset(m->c, 0, sizeof m->c);
+        memset(m->cn, 0, sizeof m->cn);
+        if (force_dc) {
+            for (int q = 0; q < 4; q++)
+                m->cn[q] = 3;
+            memset(m->ci, 0, sizeof m->ci);
+            m->bytes += 9;
+        }
+        return 0;
+    }
     int b = 0;
     double D = 0;
     for (int q = 0; q < 4; q++)
@@ -602,9 +619,9 @@ static double chroma4(MB *m, const float *ut, const float *vt, double lam, int f
     return D;
 }
 
-// training accumulators
-static double (*Ay)[YS][K][17], (*Ac)[CS][K][33];
-static double Ey[YS][K];
+// Accumulate by row. Each row has one writer and the reduction order stays
+// the same even when OpenMP schedules a different worker for the next frame.
+static double Ay[MBH][YS][K][17], Ac[MBH][CS][K][33];
 
 static inline int sad16(const u8 *a, const u8 *b, int bs, int *q) {
     __m128i s0 = _mm_setzero_si128(), s1 = s0;
@@ -632,6 +649,11 @@ static int ssd(const u8 *a, const u8 *p, int w, int h) {
 #define RX 24
 #define RY 20
 
+// Four independent 8x8 vectors need eight motion kernels instead of two.
+// Charge a virtual byte cost during mode selection only. The bitstream still
+// contains exactly the vectors and patches used by the winning mode.
+static int motion_cost;
+
 static void refine(const u8 *ref, const u8 *t, int x, int y, int n, int *mv, int rnd) {
     u8 p[256];
     int bx = mv[0], by = mv[1], best = 1 << 30;
@@ -655,7 +677,7 @@ static void refine(const u8 *ref, const u8 *t, int x, int y, int n, int *mv, int
 static void finish(MB *m, double lam, const u8 *yt, const float *ut, const float *vt, int M, int dc,
                    int base) {
     m->bytes = base;
-    m->D = luma(m, yt, lam, M, dc);
+    m->D = luma(m, yt, lam, M);
     m->D += chroma4(m, ut, vt, lam, dc);
     m->J = m->D + lam * m->bytes;
 }
@@ -669,8 +691,7 @@ static long enc_frame(int f, double lam, int M, int cut, int cut1, u8 *out, int 
     u8 *cy = RY_[f & 1], *cc = RC_[f & 1];
     const u8 *ry = RY_[~f & 1], *rc = RC_[~f & 1];
     int rnd = f & 1;
-    double dtot = 0;
-#pragma omp parallel for schedule(dynamic, 1) reduction(+ : dtot)
+#pragma omp parallel for schedule(dynamic, 1)
     for (int r = 0; r < MBH; r++) {
         int last[2] = {0, 0};
         for (int c = 0; c < MBW; c++) {
@@ -678,7 +699,7 @@ static long enc_frame(int f, double lam, int M, int cut, int cut1, u8 *out, int 
             const u8 *t = yt + y * W + x;
             const float *tu = ut + y / 2 * CW + x / 2, *tv = vt + y / 2 * CW + x / 2;
             MB best, m;
-            best.J = 1e30;
+            best.D = best.J = 1e30; // no two-frame predictor right after a cut
             // nop: keep what this buffer already holds
             if (f > 1 && !cut && !cut1) {
                 m.type = 0;
@@ -772,6 +793,7 @@ static long enc_frame(int f, double lam, int M, int cut, int cut1, u8 *out, int 
                     }
                     if (good) {
                         finish(&m, lam, t, tu, tv, M, 0, 9);
+                        m.J += lam * motion_cost;
                         if (m.J < best.J)
                             best = m;
                     }
@@ -815,15 +837,13 @@ static long enc_frame(int f, double lam, int M, int cut, int cut1, u8 *out, int 
                 }
             }
             mbs[r * MBW + c] = best;
-            dtot += best.D;
             if (train && best.type >= 2) {
-                int th = omp_get_thread_num();
                 for (int b = 0; b < 16; b++) {
                     int q = b >> 2, bx = (q & 1) * 8 + (b & 1) * 4,
                         by = (q >> 1) * 8 + ((b >> 1) & 1) * 4, n = best.yn[b];
                     for (int z = 0; z < n; z++) {
                         int s = YS - n + z;
-                        double *a = Ay[th][s][best.yi[b][z]];
+                        double *a = Ay[r][s][best.yi[b][z]];
                         for (int j = 0; j < 16; j++) {
                             int jx = j & 3, jy = j >> 2;
                             a[j] += (t[(by + jy) * W + bx + jx] - best.y[(by + jy) * 16 + bx + jx]) /
@@ -837,7 +857,7 @@ static long enc_frame(int f, double lam, int M, int cut, int cut1, u8 *out, int 
                     int n = best.cn[q], bx = (q & 1) * 4, by = (q >> 1) * 4;
                     for (int z = 0; z < (n == 3 ? 1 : n); z++) {
                         int s = n == 3 ? 0 : n == 1 ? 1 : z, i = n == 3 ? best.ci[q][1] : best.ci[q][z];
-                        double *a = Ac[th][s][i];
+                        double *a = Ac[r][s][i];
                         for (int j = 0; j < 16; j++) {
                             int jx = j & 3, jy = j >> 2, cd = best.c[(by + jy) * 8 + bx + jx];
                             a[j] += (tu[(by + jy) * CW + bx + jx] - (cd >> 4)) / (n == 2 ? 2 : 1) +
@@ -872,7 +892,7 @@ static long enc_frame(int f, double lam, int M, int cut, int cut1, u8 *out, int 
             for (int q = 0; q < 4; q++)
                 if (m->yn[q * 4] | m->yn[q * 4 + 1] | m->yn[q * 4 + 2] | m->yn[q * 4 + 3])
                     qf |= 8 >> q;
-            int same = m->mv[0][0] == last[0] && m->mv[0][1] == last[1];
+            int same = m->type == 2 && m->mv[0][0] == last[0] && m->mv[0][1] == last[1];
             int op = m->type == 4 ? 8 : m->type == 3 ? 6 : same ? 2 : 4;
             *o++ = (op | !!cf) << 4 | qf;
             if (op == 4)
@@ -928,6 +948,10 @@ static unsigned rnd32(void) {
 }
 
 static void kmeans(float *v, int n, int dim, float *cb, int iters) {
+    if (!n) { // solid colour or a training stage with no residuals
+        memset(cb, 0, K * dim * sizeof *cb);
+        return;
+    }
     float *c = cb;
     // seeds: random picks, energy spread
     for (int i = 0; i < K; i++)
@@ -1077,12 +1101,12 @@ static void initial(const int *cuts) {
 }
 
 static void update(void) {
-    int T = omp_get_max_threads(), dead = 0;
+    int dead = 0;
     for (int s = 0; s < YS; s++) {
         double cnt[K], tot = 0;
         for (int i = 0; i < K; i++) {
             double a[17] = {0};
-            for (int t = 0; t < T; t++)
+            for (int t = 0; t < MBH; t++)
                 for (int j = 0; j < 17; j++)
                     a[j] += Ay[t][s][i][j];
             cnt[i] = a[16];
@@ -1108,7 +1132,7 @@ static void update(void) {
         double cnt[K], tot = 0;
         for (int i = 0; i < K; i++) {
             double a[33] = {0};
-            for (int t = 0; t < T; t++)
+            for (int t = 0; t < MBH; t++)
                 for (int j = 0; j < 33; j++)
                     a[j] += Ac[t][s][i][j];
             cnt[i] = a[32];
@@ -1179,7 +1203,7 @@ static void bars(void) {
         for (int j = Y1; j & 15; j++)
             memcpy(y + j * W, y + (Y1 - 1) * W, W);
         for (int k = 0; k < 2; k++) {
-            int x0 = (X0 + 1) / 2, x1 = X1 / 2, y0 = (Y0 + 1) / 2, y1 = Y1 / 2;
+            int x0 = X0 / 2, x1 = (X1 + 1) / 2, y0 = Y0 / 2, y1 = (Y1 + 1) / 2;
             for (int j = y0; j < y1; j++) {
                 for (int i = x0 & ~7; i < x0; i++)
                     c[k][j * CW + i] = c[k][j * CW + x0];
@@ -1192,6 +1216,31 @@ static void bars(void) {
                 memcpy(c[k] + j * CW, c[k] + (y1 - 1) * CW, CW * 4);
         }
     }
+}
+
+// Keep prediction and patch selection fixed. Fit only the display tables,
+// after the last frame in each scene has been encoded.
+static LiftSamples samples[256];
+
+static void observe(const u8 *y, const u8 *c, const u8 *src, int first) {
+    if (first) {
+        memset(samples, 0, sizeof samples);
+        for (int i = 0; i < 256; i++)
+            samples[i].limit = 127;
+    }
+    for (int j = 0; j < H; j++)
+        for (int i = 0; i < W; i++) {
+            int pos = j * W + i, v = y[pos];
+            LiftSamples *s = &samples[c[(j >> 1) * CW + (i >> 1)]];
+            if (v < s->limit)
+                s->limit = v; // packed subtraction must work behind the bars too
+            if (i < X0 || i >= X1 || j < Y0 || j >= Y1)
+                continue;
+            LiftBin *b = &s->bin[v];
+            b->n++;
+            for (int k = 0; k < 3; k++)
+                b->sum[k] += src[3 * pos + k];
+        }
 }
 
 static void show(const u8 *y, const u8 *c, u8 *o) {
@@ -1214,7 +1263,7 @@ static double psnr(double e, double n) {
 
 int main(int ac, char **av) {
     if (ac < 6) {
-        fprintf(stderr, "enc src.rgb frames KB/s(video) passes outprefix [fps=24] [firstcb]\n");
+        fprintf(stderr, "enc src.rgb frames KB/s(video) passes outprefix [fps=24] [firstcb] [lambda]\n");
         return 1;
     }
     if (getenv("WC"))
@@ -1227,24 +1276,38 @@ int main(int ac, char **av) {
     double target = atof(av[3]) * 1000;
     int passes = atoi(av[4]);
     double fps = ac > 6 ? atof(av[6]) : 24;
+    motion_cost = getenv("MOTION_COST") ? atoi(getenv("MOTION_COST")) : 0;
     const char *cbin = ac > 7 ? av[7] : 0;
+    // A feature can use one trained book across separately encoded spans.
+    // Zero training passes keep that book fixed and use a common full window.
+    int fixed = cbin && !passes;
+    double lam = ac > 8 ? atof(av[8]) : 300;
     size_t fs = W * H * 3;
+    if (NF <= 0 || target <= 0 || passes < 0 || !(lam > 0 && lam <= 1e8)) {
+        fprintf(stderr, "Need frames, a positive video budget and a valid search cost\n");
+        return 1;
+    }
     rgb = malloc(fs * NF);
     FILE *fp = fopen(av[1], "rb");
-    NF = fread(rgb, fs, NF, fp);
+    if (!fp || !rgb || fread(rgb, fs, NF, fp) != (size_t)NF) {
+        fprintf(stderr, "Cannot read %d RGB frames from %s\n", NF, av[1]);
+        return 1;
+    }
     fclose(fp);
     Yt = malloc((size_t)NF * W * H);
     Ut = malloc((size_t)NF * CW * CH * 4);
     Vt = malloc((size_t)NF * CW * CH * 4);
     int *cuts = calloc(NF + 1, 4);
     float *cbf = Ut, *crf = Vt;
-#pragma omp parallel for
+    int color = 0;
+#pragma omp parallel for reduction(| : color)
     for (int f = 0; f < NF; f++) {
         const u8 *s = rgb + fs * f;
         u8 *y = Yt + (size_t)f * W * H;
         for (int j = 0; j < H; j++)
             for (int i = 0; i < W; i++) {
                 const u8 *p = s + (j * W + i) * 3;
+                color |= (p[0] ^ p[1]) | (p[1] ^ p[2]);
                 y[j * W + i] = (u8)lrint(PED + YSC * (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]));
             }
         for (int j = 0; j < CH; j++)
@@ -1260,7 +1323,9 @@ int main(int ac, char **av) {
                 crf[(size_t)f * CW * CH + j * CW + i] = (r - Y) / 1.402;
             }
     }
-    bars();
+    monochrome = !color;
+    if (!fixed)
+        bars();
     // A cut is a spike in the frame difference against its neighbours. Steady fast motion or a flash is
     // not one.
     double *df = calloc(NF + 1, 8);
@@ -1291,6 +1356,12 @@ int main(int ac, char **av) {
     }
     free(df);
     int *sc = calloc(NF, 4);
+    int count = 1;
+    for (int f = 1; f < NF; f++)
+        count += cuts[f];
+    scenes = calloc(count, sizeof *scenes);
+    if (!scenes)
+        return 1;
     nsc = 0;
     for (int f = 0; f < NF;) {
         int e = f + 1;
@@ -1322,6 +1393,10 @@ int main(int ac, char **av) {
         levels(x, n, s->lv);
         free(x);
         palette(s);
+        if (monochrome) {
+            s->mt[0] = 0;
+            memset(s->pc[0], 0, 3);
+        }
 #pragma omp parallel for
         for (size_t i = o; i < o + m; i++)
             Ut[i] = toidx(Ut[i], s->lu), Vt[i] = toidx(Vt[i], s->lv);
@@ -1335,26 +1410,29 @@ int main(int ac, char **av) {
     for (int k = 0; k < 2; k++)
         RY_[k] = calloc(1, W * H + 64), RC_[k] = calloc(1, CW * CH + 64);
     mbs = malloc(sizeof(MB) * NMB);
-    int T = omp_get_max_threads();
-    Ay = calloc(T, sizeof *Ay);
-    Ac = calloc(T, sizeof *Ac);
     if (cbin) {
         FILE *g = fopen(cbin, "rb");
-        if (fread(CB, 1, sizeof CB, g) != sizeof CB || fread(CC, 1, sizeof CC, g) != sizeof CC)
+        if (!g || fread(CB, 1, sizeof CB, g) != sizeof CB || fread(CC, 1, sizeof CC, g) != sizeof CC)
             return 1;
         fclose(g);
         norms();
     } else
         initial(cuts);
-    double lam = 300, per = (290000 - 32500) / fps, plam = 0, prate = 0;
+    u8 gray[256];
+    for (int i = 0; i < 256; i++)
+        gray[i] = paly(i);
+    // Budget one stereo block and the chunk header per frame. The first
+    // chunk also has four blocks of audio lead and every scene has a table.
+    int spf = getenv("SPF") ? atoi(getenv("SPF")) : 1344;
+    double per = 290000 / fps - (spf + 8) - 8, plam = 0, prate = 0;
     u8 *buf = malloc(1 << 20);
     long *size = malloc(sizeof(long) * NF);
     for (int p = 0, extra = 0; p <= passes; p++) {
         int final = p == passes,
             deep = p >=
                    passes - 1; // the last training pass searches like the final one, so its rate holds
-        memset(Ay, 0, sizeof *Ay * T);
-        memset(Ac, 0, sizeof *Ac * T);
+        memset(Ay, 0, sizeof Ay);
+        memset(Ac, 0, sizeof Ac);
         long tot = 0;
         double t0 = omp_get_wtime();
         // The player's buffer: 160 KB loaded at the start, 512 KB at most. A double speed drive brings
@@ -1362,6 +1440,7 @@ int main(int ac, char **av) {
         // really running down.
         const double cap = 470000, low = 90000;
         double ey = 0, erg = 0;
+        int64_t saved = 0;
         FILE *os = 0, *rs_ = 0, *yc = 0;
         char nm[256];
         if (final) {
@@ -1371,10 +1450,14 @@ int main(int ac, char **av) {
             rs_ = fopen(nm, "wb");
             snprintf(nm, 256, "%s.yc",
                      av[5]); // decoded planes, for bit exact checks against the console
-            yc = fopen(nm, "wb");
+            yc = fopen(nm, "w+b");
+            if (!os || !rs_ || !yc) {
+                perror("opening encoder output");
+                return 1;
+            }
         }
         long hist[5] = {0}, atoms = 0;
-        double bufb = 150000, minb = bufb;
+        double bufb = 150000 - 4 * (spf + 8), minb = bufb;
         for (int f = 0; f < NF; f++) {
             double l = lam;
             if (bufb < low)
@@ -1382,7 +1465,7 @@ int main(int ac, char **av) {
             S_ = &scenes[sc[f]];
             size[f] = enc_frame(f, l, deep ? 4 : 2, cuts[f], f && cuts[f - 1], buf, !final);
             tot += size[f];
-            bufb += per - size[f];
+            bufb += per - size[f] - (!f || cuts[f] ? 1280 : 0);
             if (bufb > cap)
                 bufb = cap;
             if (bufb < minb)
@@ -1410,13 +1493,11 @@ int main(int ac, char **av) {
             for (int i = 0; i < W * H; i++)
                 ey += (y[i] - yt[i]) * (y[i] - yt[i]);
             if (final) {
-                static u8 o[W * H * 3];
-                show(y, RC_[f & 1], o);
-                fwrite(o, 1, sizeof o, rs_);
+                observe(y, RC_[f & 1], rgb + fs * f, !f || cuts[f]);
+                if (f + 1 == NF || cuts[f + 1])
+                    for (int i = 0; i < 256; i++)
+                        saved += fit_entry(&samples[i], gray, &MT[i], PC[i]);
                 fwrite(y, 1, W * H, yc), fwrite(RC_[f & 1], 1, CW * CH, yc);
-                const u8 *s = rgb + fs * f;
-                for (size_t i = 0; i < fs; i++)
-                    erg += (o[i] - s[i]) * (double)(o[i] - s[i]);
                 u8 h[4] = {size[f] >> 24, size[f] >> 16, size[f] >> 8, size[f]};
                 fwrite(h, 1, 4, os);
                 fwrite(buf, 1, size[f], os);
@@ -1440,7 +1521,23 @@ int main(int ac, char **av) {
                                     "%.1f%%\n",
                                     t, n, 100 * dn[t][n] / (16.0 * NMB * NF), de[t][n] / dn[t][n],
                                     100 * de[t][n] / ey);
-            fprintf(stderr, "RGB PSNR %.2f dB\n", psnr(erg, (double)NF * fs));
+            // One sequential read avoids keeping another copy of the entire film.
+            static u8 o[W * H * 3], planes[W * H + CW * CH];
+            if (fseek(yc, 0, SEEK_SET))
+                return 1;
+            for (int f = 0; f < NF; f++) {
+                S_ = &scenes[sc[f]];
+                if (fread(planes, 1, sizeof planes, yc) != sizeof planes)
+                    return 1;
+                show(planes, planes + W * H, o);
+                if (fwrite(o, 1, sizeof o, rs_) != sizeof o)
+                    return 1;
+                const u8 *s = rgb + fs * f;
+                for (size_t i = 0; i < fs; i++)
+                    erg += (o[i] - s[i]) * (double)(o[i] - s[i]);
+            }
+            fprintf(stderr, "RGB PSNR %.3f dB before palette fit, %.3f dB after\n",
+                    psnr(erg + saved, (double)NF * fs), psnr(erg, (double)NF * fs));
             fclose(os), fclose(rs_), fclose(yc);
             snprintf(nm, 256, "%s.cb", av[5]);
             FILE *g = fopen(nm, "wb");
@@ -1454,7 +1551,7 @@ int main(int ac, char **av) {
     (z[0] = (u32)(v) >> 24, z[1] = (u32)(v) >> 16, z[2] = (u32)(v) >> 8, z[3] = (u32)(v),              \
      fwrite(z, 1, 4, g))
             for (int i = 0; i < 256; i++) {
-                int v = paly(i);
+                int v = gray[i];
                 B32(v << 16 | v << 8 | v);
             }
             for (int s = 0; s < YS; s++)
@@ -1488,7 +1585,8 @@ int main(int ac, char **av) {
             fclose(g);
             snprintf(nm, 256, "%s.box", av[5]);
             g = fopen(nm, "w");
-            fprintf(g, "%d %d %d %d\n", X0, Y0, X1, Y1);
+            // The optional tag guarantees that every decoded chroma byte is zero.
+            fprintf(g, "%d %d %d %d%s\n", X0, Y0, X1, Y1, monochrome ? " Y" : "");
             fclose(g);
             snprintf(nm, 256, "%s.sizes", av[5]);
             g = fopen(nm, "w");

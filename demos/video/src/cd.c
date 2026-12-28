@@ -103,7 +103,7 @@ int cd_init(void) {
 static u32 le(const u8 *p) {
     return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24;
 }
-int cd_find(const char *name, void *work) {
+int cd_find(const char *name, void *work, u32 *bytes) {
     u8 *w = work;
     read(16, 1, w);
     const u8 *r = NOCACHE(w + 156);
@@ -112,10 +112,12 @@ int cd_find(const char *name, void *work) {
     r = NOCACHE(w);
     for (const u8 *e = r + n * 2048; r < e && r[0]; r += r[0]) {
         int k = 0;
-        while (name[k] && name[k] == r[33 + k])
+        while (name[k] && k < r[32] && name[k] == r[33 + k])
             k++;
-        if (!name[k])
+        if (!name[k] && (k == r[32] || r[33 + k] == ';')) {
+            *bytes = le(r + 10);
             return le(r + 2);
+        }
     }
     return 0;
 }

@@ -21,7 +21,9 @@ enum { W = 320, H = 224, CW = 160, CH = 112, MBW = 20, MBH = 14 };
 #define CHIP 0xc0000000
 #define SCRY ((u32 *)(CHIP + 0x000)) // 16x16 luma
 #define SCRC ((u32 *)(CHIP + 0x100)) // 8x8 chroma
-#define LIFT ((u16 *)(CHIP + 0x140)) // luma lift, byte doubled
+// 512 bytes at 0x140..0x33f. MOV.B sign extends a chroma code, so address
+// the table from the middle and use the signed byte directly as the index.
+#define LIFT ((u16 *)(CHIP + 0x240))
 #define CHIPTOP (CHIP + 0x800)
 
 typedef struct {
@@ -47,4 +49,5 @@ typedef struct {
     int id;
 } Frame;
 void decode_row(const Frame *f, int r);
+void decode_gray(const Frame *f, int r);
 void lift_table(const u8 *lift);

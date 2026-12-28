@@ -1,98 +1,123 @@
-# Motion video on a stock Saturn
+# ChromaLift · Motion video on a stock Sega Saturn
 
-A codec, a player and an encoder, work in progress. 320 × 224 in 24-bit colour with stereo sound. No RAM or MPEG cartridge. The stream averages 283 KB/s at most, sound included, so a double-speed drive, Fenrir and SAROO can all feed it.
+ChromaLift decodes **320 × 224 video with stereo sound** using two SH-2s, VDP2 and the sound CPU. The SH-2s reconstruct brightness at full resolution and one colour code per 2 × 2 square. VDP2 enlarges the colour layer and adds it to the brightness layer in 24-bit RGB. This leaves the CPUs free to predict motion and repair fine detail. The player needs neither expansion RAM nor an MPEG cartridge.
 
-**It has only run in emulators.** Physical-console boot and timing are untested.
+| Big Buck Bunny · 24 fps | Vespers · 25 fps PAL | Breakwater · 15 fps |
+|:---:|:---:|:---:|
+| [![Flowers and grass in the meadow](media/BUNNY24.png)](media/BUNNY24.mp4?raw=true) | [![The iris in Vespers](media/VESPERS25.png)](media/VESPERS25.mp4?raw=true) | [![A fast pan across the platform](media/BREAK15.png)](media/BREAK15.mp4?raw=true) |
 
-[Captured output with sound](media/capture.mp4?raw=true): 30 seconds of film material, then 10 seconds of a near worst case. [Side by side with Cinepak and still-frame DCT](media/comparison.png).
+**[How ChromaLift works](../../software/chromalift.md)** · [Tests and timings](tests/README.md) · [Offline player and pixel inspector](watch.html) · [File checksums](SHA256SUMS)
 
-## Play
+## Watch or play
 
-Extract one ZIP, keep the CUE and ISO together and put the folder on the SD card. SAROO looks in `/SAROO/ISO/`.
+Each MP4 records the output of the Saturn player in Beetle Saturn, including its stereo mix. The 25 fps clip uses the PAL clock. The others use NTSC. Fourfold nearest-neighbour scaling preserves the pixel grid. For a lossless still, use the PNGs above. **Breakwater and Vespers contain flashes. Vespers also contains horror imagery.**
 
-| Disc | Content | Expect on a console |
-|---|---|---|
-| [BUNNY24](dist/BUNNY24.zip) | 30 s at 24 fps | No late frames |
-| [VESPERS30](dist/VESPERS30.zip) | 30 s at 30 fps from the [Vespers](../ram) demo, with flashes | Late frames. It is there to find the limit |
+| Recording | Saturn disc | Duration | Stream with sound | What to look for |
+|---|---|---:|---:|---|
+| [Big Buck Bunny · 24 fps](media/BUNNY24.mp4?raw=true) | [BUNNY24.zip](dist/BUNNY24.zip) | 30 s | 215.2 KB/s | Gradients, fur and fine grass in the original film sample |
+| [Breakwater · 15 fps](media/BREAK15.mp4?raw=true) | [BREAK15.zip](dist/BREAK15.zip) | 16 s | 277.9 KB/s | More bytes per picture during fast motion |
+| [Breakwater · 24 fps](media/BREAK24.mp4?raw=true) | [BREAK24.zip](dist/BREAK24.zip) | 16 s | 282.0 KB/s | The same pan with smoother motion |
+| [Vespers · 25 fps PAL](media/VESPERS25.mp4?raw=true) | [VESPERS25.zip](dist/VESPERS25.zip) | 16 s | 263.3 KB/s | Dark tones and a bright iris, usually two fields per picture |
+| [Vespers · 30 fps](media/VESPERS30.mp4?raw=true) | [VESPERS30.zip](dist/VESPERS30.zip) | 30 s | 252.7 KB/s | Stained glass, moving figures and the tightest CPU budget |
 
-**C** shows the load: `F` frame, `LATE` late frames, `M%` and `S%` main and second SH-2, `BKB` kilobytes buffered. In Beetle Saturn the Bunny disc averages 48 and 50. The console's numbers divided by those give the real difference in speed.
+To compare the clips offline, open [watch.html](watch.html) in a local checkout. Select a recording, then scroll to **Inside one pixel**. Click or move the cursor with the arrow keys to inspect the exact indices and colours from frame 360 of BUNNY24.
 
-A plain colour means the player stopped. Red: the drive does not accept the disc. Blue: no `MOVIE.VID`. Yellow: `MOVIE.VID` is not a movie for this player.
+To play a disc, extract its ZIP and keep the CUE and ISO together. Put one folder per title on a Fenrir card, or under `/SAROO/ISO/` on SAROO. In an emulator, load the CUE. Each movie starts automatically and loops. **Physical console boot and timing remain unverified.** All five discs completed both NTSC and PAL emulator tests with zero late pictures. The [stress tests](tests/README.md#load) show where the margin runs out.
 
-## Work on it
+Press **C** on controller 1 to toggle the performance meter. `F` counts frames, `LATE` counts missed presentation deadlines, `M%` and `S%` show the share of a frame spent on each SH-2 and `BKB` gives the compressed data left in the buffer. A solid red screen means the drive rejected the disc, blue means the player could not find `MOVIE.VID` and yellow means it rejected the stream. The player has no pause or seek controls.
 
-Needs GNU Make 4.3, big-endian SH-2 GCC with libgcc, GNU 68000 binutils, genisoimage and Python 3.10 with NumPy. Encoding also needs ffmpeg and GCC with OpenMP. Run everything from `demos/video`.
+## Quick profiles
+
+Run from `demos/video`. For a first encode, try a short section with the default 24 fps profile.
 
 ```sh
-make                                      # player, then a disc for every file in movies/
-SHAPE=stretch ./encode.sh ../ram/media/Breakwater.mp4 BREAK24 24 283 6 5
-make BREAK24                              # dist/BREAK24.zip
-make slow PERCENT=28 MOVIE=BUNNY24        # dist/SLOW.cue, a player with slower CPUs
+./encode.sh --profiles
+./encode.sh input.mp4 MYCLIP 24 "" 0 15
+make MYCLIP
 ```
 
-The top of [encode.sh](encode.sh) explains its options. Films need only the input and a name: they keep their shape, and the window hardware draws the black bars.
+The result is `dist/MYCLIP.zip`. The command takes `INPUT NAME [FPS] [KB/s] [START] [SECONDS]`. Use a new name of up to 32 uppercase letters, digits or underscores. Omit the optional arguments to encode the whole input at 24 fps. An empty argument keeps that setting’s default. Encoding again with the same name replaces that stream and its reference files.
 
-| File | What it does |
-|---|---|
-| [src/player.c](src/player.c) | Buffering, page flips, sharing rows between the CPUs |
-| [src/decode.c](src/decode.c) | The whole block decoder |
-| [tools/kernels.py](tools/kernels.py) | Writes the SH-2 assembly: motion copies, patch adds, block output |
-| [src/audio.c](src/audio.c), [src/sound.s](src/sound.s) | Sound queue and clock, ADPCM decoder for the 68000 |
-| [src/cd.c](src/cd.c) | CD block driver |
-| [encoder/enc.c](encoder/enc.c) | Motion search, patch training, rate control |
-| [tests](tests) | Checks and results |
+| FPS argument | Target including audio | Stereo rate | Samples per channel per frame | When to use it |
+|---|---:|---:|---:|---|
+| `15` | 283 KB/s | 34,560 Hz | 2,304 | More detail per frame or more CPU headroom |
+| `24` (default) | 283 KB/s | 32,256 Hz | 1,344 | Film and general use |
+| `25` or `pal` | 280 KB/s | 34,000 Hz | 1,360 | 25 fps material on a PAL display |
+| `30` | 255 KB/s | 34,560 Hz | 1,152 | Smooth motion on NTSC when the material fits the decode budget |
 
-## How the hardware is used
+All profiles also accept `15fps`, `24fps`, `25fps` and `30fps`. The player reads the console’s video standard separately. Selecting `pal` changes the movie cadence without forcing a video mode. The 30 fps profile charges an extra 16 virtual bytes when considering four separate motion vectors for a block. This discourages costly predictions. To experiment, override `MOTION_COST`, which defaults to zero in the other profiles.
 
-| Fact and source | What it leads to |
-|---|---|
-| VDP2 adds two scroll screens in 24-bit colour and can enlarge one ([ST-058](../../files/ST-058-R2-060194.pdf)) | Brightness on NBG0, half-resolution colour on NBG1. The chip does the RGB conversion and the colour scaling |
-| Giving up half the cache leaves 2 KB of on-chip RAM per SH-2 ([sh7604.pdf](../../files/sh7604.pdf), 8.5.4) | Blocks are built there. The CPUs take rows from opposite ends of the picture |
-| Consoles are slower than Mednafen, worst with multiplies and code outside the cache ([Jo Engine notes](../../files/joengine/emulators_and_console.md)) | No multiplies and no bit-by-bit parsing. Corrections are 4 × 4 patches added four pixels at a time |
-| 32-bit VDP2 writes need matching free slots in both halves of a bank ([quirks](../../reverse-engineering/quirks.md)) | Four picture buffers, one per bank, with matching slots |
-| Sega advises at most 290 KB/s for a movie ([Cinepak manual](../../files/ssddv1-en/e/e01/hon/p015.htm)) | The encoder plans for that and the player's 512 KB buffer |
-| The 68000 has its own RAM | It decodes the sound. That leaves about 1% of one SH-2 |
+Rates are targets in decimal KB/s. The encoder adjusts its search to the footage and the muxer checks individual bursts against a 512 KiB buffer. If a burst exceeds the model, lower the target. A good average alone cannot guarantee smooth playback.
 
-VDP1, the SCU DSP and SCU DMA are unused.
+- `SHAPE=fit` preserves the image within a 4:3 display, with black bars where needed. This is the default.
+- `SHAPE=fill` crops to fill a 4:3 display.
+- `SHAPE=stretch` uses the whole raster for material already framed for the Saturn, such as the captures below.
+
+### Recreate the four new samples
+
+These use the existing [Saturn RAM demo captures](../ram/README.md). The player on each new disc reads compressed video from the CD.
+
+```sh
+export SHAPE=stretch
+./encode.sh ../ram/media/Breakwater.mp4 BREAK15   15  "" 16 16
+./encode.sh ../ram/media/Breakwater.mp4 BREAK24   24  "" 16 16
+./encode.sh ../ram/media/Vespers.mp4    VESPERS25 pal "" 32 16
+./encode.sh ../ram/media/Vespers.mp4    VESPERS30 30  ""  0 30
+make BREAK15 BREAK24 VESPERS25 VESPERS30
+```
+
+The original `BUNNY24.VID` is unchanged so it can serve as a compatibility check. Its disc includes the current player.
+
+## Build and test
+
+- To encode, use Bash, FFmpeg with ffprobe, Python 3.10+ and GCC with OpenMP on an x86 host with AVX2 and FMA. The encoder keeps the source and working planes in memory, roughly 0.45 MB per frame. For longer movies, [train once and encode in spans](../../software/chromalift.md#long-movies).
+- To build a disc, use GNU Make 4.3+, big-endian SH-2 GCC with libgcc, GNU 68000 binutils, Python and genisoimage. The defaults are `CROSS=sh-elf-` and `M68K=m68k-linux-gnu-`. The build uses the repository’s [disc builder](../afterglow/tools/disc.py) and [IP source](../../files/IPGNUSRC.zip).
+- To verify the published ZIPs without cross-compilers, use a C11 host compiler, Make, Python, NumPy and sha256sum. For playback tests, set `CORE` to the absolute path of your Beetle Saturn libretro core. See the [test guide](tests/README.md).
+
+```sh
+make verify          # check the distributed files and decode every picture on the host
+make check-profiles  # encode short test clips with all four presets
+make                 # rebuild a disc for every movies/*.VID
+make check           # run the rebuilt discs and the diagnostic player in Beetle Saturn
+make check-gray      # run the same grayscale clip through both decoder paths
+tests/run.sh MYCLIP  # compare a fresh encode against its source references
+```
 
 ## Picture quality
 
-Brightness signal against the source, in dB, with one script for every codec. Rates are for the picture alone. Cinepak is ffmpeg's encoder. Still-frame DCT is MPEG-1 without motion, close to what the PlayStation decodes.
+The encoder refits the palette of each scene after motion and patch selection. These measurements compare the same decoded indices before and after fitting. RGB PSNR is measured against the scaled source across the whole clip. The new colours cost **zero additional stream bytes**.
 
-| Clip | This | Cinepak | Still-frame DCT |
-|---|---|---|---|
-| Big Buck Bunny, 24 fps | **42.2** at 182 KB/s | 34.4 at 196 | 33.9 at 237 |
-| Vespers, 30 fps, first 6 s | **36.6** at 121 KB/s | 34.6 at 272 | 30.2 at 250 |
-| Breakwater, 24 fps, 10 s | **30.1** at 246 KB/s | 26.5 at 260 | 27.0 at 254 |
+| Clip | Before | After |
+|---|---:|---:|
+| Breakwater 15 | 25.970 dB | **26.144 dB** |
+| Breakwater 24 | 24.836 dB | **24.998 dB** |
+| Vespers 25 | 28.099 dB | **28.388 dB** |
+| Vespers 30 | 28.920 dB | **29.172 dB** |
 
-Breakwater pans fast over unfiltered textures, which motion prediction can barely follow.
+<details>
+<summary>Earlier comparison with FFmpeg Cinepak and all-intra MPEG-1</summary>
 
-## Limits
+The [original video-decoder revision](https://github.com/luckyseoul/saturn-docs/commit/1d08c2ec58c1681922ecb1da767a057d3a6e514c) included a [side-by-side still](media/comparison.png), [recording](media/capture.mp4?raw=true) and these measurements. They use brightness PSNR and video-only rates. The clips and metric differ from those above. The MPEG-1 figures describe a software all-intra encode.
 
-- Full screen at 30 fps leaves no margin for a real console. See the [load table](tests/README.md#load).
-- Frame rates are 24 and 30.
-- The encoder trains one set of 1,536 brightness and 512 colour patches per movie. The clips here last 10 to 30 seconds. A long film sharing one set will look worse.
-- The encoder keeps the clip in memory, about 0.45 MB per frame, and needs 2 to 5 minutes for 30 seconds of video on two cores.
-- The player loops one movie. No pause or seek.
+| Original test | Original Saturn codec | Cinepak | All-intra MPEG-1 |
+|---|---:|---:|---:|
+| Big Buck Bunny, 24 fps | 42.2 dB at 182 KB/s | 34.4 at 196 | 33.9 at 237 |
+| Vespers, first 6 s, 30 fps | 36.6 dB at 121 KB/s | 34.6 at 272 | 30.2 at 250 |
+| Breakwater, 10 s, 24 fps | 30.1 dB at 246 KB/s | 26.5 at 260 | 27.0 at 254 |
 
-## Stream
+</details>
 
-`MOVIE.VID` is big-endian. Sector 0 holds the `Header` of [player.h](src/player.h). Next come 1 KB of brightness palette, 24 KB of brightness patches and 8 KB of colour patches. Frames start at sector 18. Each is a chunk: size, flags, sound length, a colour palette and lift table after a cut, IMA ADPCM sound four frames ahead, then the picture.
+## Source guide
 
-A picture starts with 14 row offsets, so either CPU can start at any row. A row is a list of bytes:
-
-| Byte | Meaning |
+| Component | Implementation |
 |---|---|
-| `0n` | Keep n + 1 blocks from two frames ago, already in this buffer |
-| `1n` | Copy n + 1 blocks from the last frame |
-| `2q` to `5q` | One half-pixel motion vector for 16 × 16: `2` and `3` repeat the last one, `4` and `5` bring a new one |
-| `6q` `7q` | Four vectors for 8 × 8 |
-| `8q` `9q` | Sixteen flat 4 × 4 blocks |
-
-`q` marks the 8 × 8 quarters that carry patches. An odd first digit adds a byte of colour patches. Each quarter has a byte with four 2-bit patch counts, then the patch numbers.
-
-VDP2 can only add, so NBG0 holds the brightness minus the lift of the colour above it. The encoder keeps that from going below zero.
+| Motion search, patch training, colour fitting | [enc.c](encoder/enc.c) and [chromalift.h](encoder/chromalift.h) |
+| Disc stream, prefetch and audio interleave | [mux.py](tools/mux.py) and [SVID v2 format](../../software/chromalift.md#svid-v2) |
+| Buffering, dual-CPU work, page flips and scheduling | [player.c](src/player.c), [player.h](src/player.h) and [cd.c](src/cd.c) |
+| Motion copies, patch adds and VDP2 writes | [decode.c](src/decode.c) and [kernels.py](tools/kernels.py) |
+| Stereo queue and 68000 ADPCM decoder | [audio.c](src/audio.c) and [sound.s](src/sound.s) |
+| Portable decoder and VDP2 reference | [reference.c](tests/reference.c) and [svid.py](tests/svid.py) |
 
 ## Credits
 
-Big Buck Bunny is © 2008 Blender Foundation, [bigbuckbunny.org](https://www.bigbuckbunny.org), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). It is cropped and re-encoded here.
+Big Buck Bunny © 2008 Blender Foundation, [bigbuckbunny.org](https://www.bigbuckbunny.org/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The excerpt was cropped and re-encoded. Breakwater and Vespers use the picture and sound of the [Saturn RAM demos](../ram/README.md). The recordings and stills show the output of their ChromaLift conversions.

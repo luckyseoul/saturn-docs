@@ -175,7 +175,28 @@ int main(void) {
             }
         tests++;
     }
-    // the sound CPU's ADPCM decoder: random codes from any state, so it clips at both rails
+    // Visit all signed MOV.B offsets. Put zero headroom and full brightness
+    // side by side so a borrow across any of the four lanes is visible.
+    for (int i = 0; i < 256; i++)
+        lift[i] = (i ^ (i >> 7)) & 127;
+    lift_table(lift);
+    for (int first = 0; first < 256; first += 64) {
+        Dst d = {cy, cc, 0x25e00000, 0x25e40000};
+        for (int i = 0; i < 64; i++)
+            ((u8 *)SCRC)[i] = first + i;
+        for (int i = 0; i < 256; i++) {
+            int code = first + (i / 32) * 8 + (i % 16) / 2;
+            ((u8 *)SCRY)[i] = ((i ^ (i >> 4)) & 1) ? 255 : lift[code];
+        }
+        put_scratch(SCRY, SCRC, &d, LIFT);
+        for (int i = 0; i < 256; i++) {
+            int code = first + (i / 32) * 8 + (i % 16) / 2;
+            if (IO8(d.vy + (i / 16) * 512 + i % 16) != ((u8 *)SCRY)[i] - lift[code])
+                FAIL(0xc0000 | code);
+        }
+        tests++;
+    }
+    // The sound CPU's ADPCM decoder: random codes from any state, so it clips at both rails
     enum { N = 1344 };
     static const s16 T[89] = {
         7,     8,     9,     10,    11,    12,    13,    14,    16,    17,    19,   21,    23,

@@ -57,3 +57,9 @@
 - Filled [reverse-engineering/quirks.md](reverse-engineering/quirks.md) from Jo Engine console-versus-emulator notes and the MIDI status-byte read quirk.
 - Expanded [hardware/vdp2/modes.md](hardware/vdp2/modes.md), [hardware/cdblock.md](hardware/cdblock.md), [hardware/scsp.md](hardware/scsp.md), and [tools/emulators.md](tools/emulators.md).
 - Mirrored Yuma Ohgami’s Japanese technical books under `files/community-jp/` and Jo Engine notes plus the ray-tracing paper under `files/joengine/`. Index: [software/japanese-community-docs.md](software/japanese-community-docs.md).
+
+## 2026-12-28
+
+- Documented [ChromaLift](software/chromalift.md) with the two VDP2 layers, the calculation for a real pixel, the SVID v2 layout and the [offline inspector](demos/video/watch.html).
+- Added [15, 24, PAL 25 and 30 fps profiles](demos/video/README.md#quick-profiles), joint palette and lift fitting, grayscale decoding and continuous audio across separately encoded spans.
+- Published [five self-playing disc images and captures](demos/video/README.md#watch-or-play). [Playback checks](demos/video/tests/README.md) cover both video standards, sound timing, reference pixels and deliberately slower SH-2 decoding. Physical console tests remain open.

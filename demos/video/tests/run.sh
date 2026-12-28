@@ -1,18 +1,17 @@
 #!/bin/bash
-# tests/run.sh NAME   every check for a movie made by encode.sh. CORE is the path of mednafen_saturn_libretro.so.
-set -e -o pipefail
+# Test one fresh encode against its reference pictures and source audio.
+set -euo pipefail
 : "${CORE:?CORE must hold the path of mednafen_saturn_libretro.so}"
 cd "$(dirname "$0")/.."
-[ -f "out/$1/movie.yc" ] || { echo "out/$1 has no reference pictures: run encode.sh for this movie first" >&2; exit 1; }
-FPS=$(python3 -c 'import struct,sys; print(struct.unpack(">I", open(sys.argv[1], "rb").read(16)[12:])[0])' "movies/$1.VID")
-make --no-print-directory -s selftest "$1"
-python3 tests/claims.py
+[ -f "out/$1/movie.yc" ] || { echo "Encode $1 first to generate out/$1/movie.yc" >&2; exit 1; }
+FPS=$(PYTHONPATH=tests python3 -c 'import sys, svid; print(svid.Movie(sys.argv[1]).fps)' "$1")
+make --no-print-directory -s check-host selftest "$1"
+python3 tests/discs.py "$1"
 python3 tests/selftest.py
-python3 tests/check.py "$1"
-python3 tests/film.py "$1"
-echo -n "PAL, "; python3 tests/late.py "$1" "$FPS" beetle_saturn_region=Europe
+python3 tests/check.py "$1" --encoder
+python3 tests/check.py "$1" --encoder --pal
 for p in 28 40; do
-    make --no-print-directory -s slow PERCENT=$p MOVIE="$1" 2>/dev/null
-    echo -n "$p% slower, "; python3 tests/late.py SLOW "$FPS"
+    make --no-print-directory -s slow PERCENT=$p MOVIE="$1"
+    echo "$p% longer block rows"
+    python3 tests/late.py SLOW "$FPS"
 done
-rm -f dist/SLOW.* dist/SELFTEST.zip

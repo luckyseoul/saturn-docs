@@ -1,22 +1,26 @@
-"""late.py NAME FPS [core_option=value ...]: play dist/NAME.cue once, count late frames and report the load.
-Try beetle_saturn_region=Europe for PAL, or SLOW after "make slow"."""
+"""late.py NAME FPS [core_option=value ...] plays a disc and counts late frames."""
 
 import sys
 
 import numpy as np
-from saturn import CLOCK, Saturn
 
-fps = int(sys.argv[2])
-s = Saturn(f"dist/{sys.argv[1]}.cue", options=dict(a.split("=", 1) for a in sys.argv[3:]))
-time = []
-while True:
-    s.step()
-    t = s.trace()
-    if t[1] != len(time):
-        time += [t[2] * 32] * (t[1] - len(time))
-    if t[0] == 0x600D or t[0] & 0xFF00 == 0xBA00:
-        break
+from saturn import Saturn
+from svid import Movie
+
+name, fps = sys.argv[1], int(sys.argv[2])
+options = dict(a.split("=", 1) for a in sys.argv[3:])
+m = Movie(name, "build/SLOW/cd/MOVIE.VID" if name == "SLOW" else None)
+assert m.fps == fps
+s = Saturn(m.cue, options=options)
+if options.get("beetle_saturn_region") == "Europe":
+    assert s.pal, "core did not select PAL"
+times = []
+prev = 0
+for t in s.playback(m.frames):
+    times.extend(sample[1] for sample in s.samples(len(times), t[1]))
+    assert prev <= t[8] <= prev + 1, (prev, t[8])
+    prev = t[8]
 s.close()
-load = 100 * np.array(time) / CLOCK * fps
-print(f"{sys.argv[1]}: {len(time)} frames, {t[5]} late, load mean {load.mean():.0f}% worst {load.max():.0f}%")
-sys.exit(t[0] != 0x600D)
+load = 100 * np.array(times) * 32 * fps / s.clock
+print(f"{name} {'PAL' if s.pal else 'NTSC'}  {len(times)} frames, {t[5]} late, mean {load.mean():.1f}% worst {load.max():.1f}%")
+sys.exit(name != "SLOW" and t[5] > 0)

@@ -13,7 +13,7 @@ Mc *const cc8[4] = {cc8_0, cc8_1, cc8_2, cc8_3}, *const cc4[4] = {cc4_0, cc4_1, 
 
 void lift_table(const u8 *lift) {
     for (int i = 0; i < 256; i++)
-        LIFT[i] = lift[i] << 8 | lift[i];
+        LIFT[(s8)i] = lift[i] << 8 | lift[i];
 }
 
 static inline void luma(Mc *const (*k)[4], const u8 *ref, int mx, int my, u32 *dst, int n) {
@@ -41,7 +41,25 @@ static inline void tk(int k) {
 #define TK(k)
 #endif
 
-void decode_row(const Frame *f, int r) {
+// When the entire colour plane is index zero, both its motion copies and
+// its VRAM writes are redundant. The lift for index zero can still vary by scene.
+static void put_gray(const u32 *src, int stride, u32 *ref, u32 page) {
+    volatile u32 *out = (volatile u32 *)page;
+    u32 lift = LIFT[0] * 0x10001u;
+    for (int j = 0; j < 16; j++) {
+        u32 a = src[0], b = src[1], c = src[2], d = src[3];
+        if (ref) {
+            ref[0] = a, ref[1] = b, ref[2] = c, ref[3] = d;
+            ref += W / 4;
+        }
+        out[0] = a - lift, out[1] = b - lift, out[2] = c - lift, out[3] = d - lift;
+        src += stride;
+        out += 512 / 4;
+    }
+}
+
+// Specialise at compile time to keep the colour loop free of per-block tests.
+static inline __attribute__((always_inline)) void decode(const Frame *f, int r, int gray) {
     const u8 *p = f->video + ((const u16 *)f->video)[r];
     int o = r * 16 * W, oc = r * 8 * CW, mx = 0, my = 0;
     const u8 *ry = f->ry + o, *rc = f->rc + oc;
@@ -58,11 +76,17 @@ void decode_row(const Frame *f, int r) {
             do {
                 if (op & 0x10 && *vc != *vr) {
                     TK(0);
-                    put_ref(ry, rc, &d, LIFT);
+                    if (gray)
+                        put_gray((const u32 *)ry, W / 4, (u32 *)d.y, d.vy);
+                    else
+                        put_ref(ry, rc, &d, LIFT);
                     *vp = *vc = *vr;
                     TK(5);
                 } else if (*vp != *vc) {
-                    put_page(d.y, d.c, &d, LIFT);
+                    if (gray)
+                        put_gray((const u32 *)d.y, W / 4, 0, d.vy);
+                    else
+                        put_page(d.y, d.c, &d, LIFT);
                     *vp = *vc;
                 }
                 vc++, vr++, vp++;
@@ -84,13 +108,15 @@ void decode_row(const Frame *f, int r) {
                 mx = (s8)*p++, my = (s8)*p++;
                 int x = k & 1, y = k >> 1;
                 luma(mc8[f->round], ry + y * 8 * W + x * 8, mx, my, SCRY + y * 32 + x * 2, 8);
-                chroma(cc4, rc + y * 4 * CW + x * 4, mx, my, SCRC + y * 8 + x, 4);
+                if (!gray)
+                    chroma(cc4, rc + y * 4 * CW + x * 4, mx, my, SCRC + y * 8 + x, 4);
             }
         } else {
             if (op >= 0x40)
                 mx = (s8)*p++, my = (s8)*p++;
             luma(mc16[f->round], ry, mx, my, SCRY, 16);
-            chroma(cc8, rc, mx, my, SCRC, 8);
+            if (!gray)
+                chroma(cc8, rc, mx, my, SCRC, 8);
         }
         TK(1);
         if (op & 15)
@@ -99,9 +125,19 @@ void decode_row(const Frame *f, int r) {
         if (op & 0x10)
             p = patch_c(p, SCRC, f->cbook);
         TK(3);
-        put_scratch(SCRY, SCRC, &d, LIFT);
+        if (gray)
+            put_gray(SCRY, 4, (u32 *)d.y, d.vy);
+        else
+            put_scratch(SCRY, SCRC, &d, LIFT);
         *vc++ = *vp++ = f->id, vr++;
         TK(4);
         ry += 16, rc += 8, d.y += 16, d.c += 8, d.vy += 16, d.vc += 8;
     }
+}
+
+void decode_row(const Frame *f, int r) {
+    decode(f, r, 0);
+}
+void decode_gray(const Frame *f, int r) {
+    decode(f, r, 1);
 }

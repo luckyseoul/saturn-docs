@@ -1,13 +1,10 @@
-"""Headless Beetle Saturn host after ../../afterglow/tests/play.py: a reset vector starts the program, no BIOS is used.
-CORE holds the path of mednafen_saturn_libretro.so."""
+"""Headless Beetle Saturn host. CORE selects the library, IPL an optional local BIOS directory."""
 
 import ctypes as C
 import os
 import struct
-import subprocess
 import sys
 import tempfile
-import wave
 from pathlib import Path
 
 import numpy as np
@@ -16,26 +13,11 @@ CORE = os.environ["CORE"]
 CLOCK = 26.8741e6  # SH-2, 320 dot modes
 
 
-class Movie:
-    """What the header of movies/NAME.VID says, and where the files that belong to it are."""
-
-    def __init__(self, name):
-        with open(f"movies/{name}.VID", "rb") as f:
-            h = struct.unpack(">4sIHHIIIIIII4H", f.read(48))
-        self.fps, self.frames, self.rate, self.spf, self.pitch = h[4:9]
-        self.cue = f"dist/{name}.cue"
-        self.ref = f"out/{name}/movie"  # written by encode.sh: .yc decoded planes, .rgb picture, .pcm sound
-
-
-def symbol(name, elf="build/player.elf"):
-    nm = subprocess.check_output([os.environ.get("CROSS", "sh-elf-") + "nm", elf], text=True)
-    return next(int(line.split()[0], 16) for line in nm.splitlines() if line.split()[-1] == name)
-
-
 def sound_lag(got, at, src, rate, first):
     """Milliseconds by which the recording lags the source, and how well one second of both matches."""
-    x = np.arange(44100) * rate / 44100 + first
-    a = np.interp(x, np.arange(len(src)), src)
+    x = np.arange(44100) * rate / 44100
+    window = src[first : first + rate + 1]
+    a = np.interp(x, np.arange(len(window)), window)
     b = got[at - 4000 : at + 48100]
     a, b = a - a.mean(), b - b.mean()
     c = np.fft.irfft(np.fft.rfft(b, 1 << 17) * np.conj(np.fft.rfft(a, 1 << 17)))[:8000]
@@ -44,7 +26,7 @@ def sound_lag(got, at, src, rate, first):
 
 
 class Saturn:
-    def __init__(self, cue, wav=None, options=None):
+    def __init__(self, cue, options=None):
         self.opt = {
             b"beetle_saturn_cpucache_emumode": b"full",
             b"beetle_saturn_sh2_jit": b"disabled",
@@ -52,10 +34,18 @@ class Saturn:
         }
         self.opt.update({k.encode(): v.encode() for k, v in (options or {}).items()})
         self.tmp = tempfile.TemporaryDirectory()
-        reset = struct.pack(">II", 0x10, 0x060FF000) * 2
-        reset += struct.pack(">8H2I", 0xD103, 0x6012, 0x2008, 0x8B00, 0xD002, 0x402B, 9, 9, 0x26000250, 0x06004000)
-        for n in ("mpr-17933.bin", "sega_101.bin"):
-            (Path(self.tmp.name) / n).write_bytes(reset.ljust(524288, b"\0"))
+        firmware = os.getenv("IPL")
+        if firmware:
+            self.opt.setdefault(b"beetle_saturn_region", b"North America")
+            for n in ("mpr-17933.bin", "sega_101.bin"):
+                source = Path(firmware) / n
+                if source.is_file():
+                    (Path(self.tmp.name) / n).symlink_to(source.resolve())
+        else:
+            reset = struct.pack(">II", 0x10, 0x060FF000) * 2
+            reset += struct.pack(">8H2I", 0xD103, 0x6012, 0x2008, 0x8B00, 0xD002, 0x402B, 9, 9, 0x26000250, 0x06004000)
+            for n in ("mpr-17933.bin", "sega_101.bin"):
+                (Path(self.tmp.name) / n).write_bytes(reset.ljust(524288, b"\0"))
         self.folder = self.tmp.name.encode()
         self.core = core = C.CDLL(CORE)
         self.frame = 0
@@ -64,8 +54,7 @@ class Saturn:
         self.fmt = 0
         self.key = 0
         self.pcm = bytearray()
-        self.keep_audio = wav is not None
-        self.wav = wav
+        self.keep_audio = False
         u, p, s, b, cp = C.c_uint, C.c_void_p, C.c_size_t, C.c_bool, C.c_char_p
         cb = lambda t, *a: C.CFUNCTYPE(t, *a)
 
@@ -140,6 +129,10 @@ class Saturn:
         core.retro_get_memory_data.restype = p
         self.ram = core.retro_get_memory_data(2)
         assert core.retro_get_memory_size(2) == 2097152
+        self.pal = bool(core.retro_get_region())
+        self.clock = 26.6875e6 if self.pal else CLOCK
+        if firmware:
+            return  # let the BIOS read the IP and first program from the disc
         iso = Path(cue).with_suffix(".iso").read_bytes()
         ext = lambda r: struct.unpack_from("<I4xI", iso, r + 2)
         sec, _ = ext(16 * 2048 + 156)
@@ -160,18 +153,42 @@ class Saturn:
     def peek(self, addr, n):
         return np.frombuffer(C.string_at(self._at(addr), n), np.uint16).astype(">u2").tobytes()
 
-    def trace(self, n=8):
+    def trace(self, n=9):
         return struct.unpack(f">{n}I", self.peek(0x06003F10, n * 4))
+
+    def samples(self, last, count):
+        """One record per completed frame, even when two finish in a field."""
+        assert 0 <= count - last <= 4, (last, count)
+        for i in range(last, count):
+            ticks, busy, rows, buf = struct.unpack(">4I", self.peek(0x06003F40 + 16 * (i & 3), 16))
+            assert (rows >> 8 & 255) + (rows & 255) == 14, (i, rows)
+            yield i, ticks, busy >> 16, busy & 65535, rows >> 16, buf
+
+    def playback(self, frames, image=False):
+        """Run one pass, waiting through firmware startup and bounding any stall."""
+        started = False
+        for _ in range(1800 + 6 * frames):
+            self.step(image)
+            t = self.trace()
+            if t[0] in (0xBAD1, 0xBAD2, 0xBAD3):
+                raise RuntimeError(f"player stopped with {t[0]:04x}")
+            if not started:
+                if t[0] != 7 or t[1] > frames or t[8] > frames:
+                    continue
+                started = True
+            yield t
+            if t[0] == 0x600D:
+                assert t[1] == t[8] == frames, (t, frames)
+                return
+        raise TimeoutError(f"movie did not finish after {self.frame} fields, trace {t}")
 
     def step(self, image=False):
         self.want = image
+        self.image = None
         self.core.retro_run()
         self.frame += 1
 
     def close(self):
-        if self.wav:
-            with wave.open(self.wav, "wb") as w:
-                w.setparams((2, 2, 44100, 0, "NONE", ""))
-                w.writeframes(bytes(self.pcm))
         self.core.retro_unload_game()
         self.core.retro_deinit()
+        self.tmp.cleanup()
