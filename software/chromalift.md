@@ -99,36 +99,147 @@ The ordinary colour path can decode the same payload. A portable decoder in the 
 
 ## SVID v2
 
-Multibyte fields are big-endian. [player.h](../demos/video/src/player.h) defines the header, [reference.c](../demos/video/tests/reference.c) implements a portable decoder and [svid.py](../demos/video/tests/svid.py) reconstructs the VDP2 output.
+This section describes one `.VID` file. On a Saturn disc the player reads it as `MOVIE.VID`. Disc packaging is separate from the stream format. All integers are **big-endian** and unsigned unless marked signed. All offsets and lengths count bytes unless marked as sectors. Pictures, rows, patches and table indices start at zero.
 
-| Byte offset | Layout |
-|---:|---|
-| 0 | `SVID`, then 32-bit version 2 |
-| 8 | Width and height, two 16-bit values, fixed at 320 and 224 |
-| 12 | Seven 32-bit words for fps, picture count, audio Hz, samples per picture per channel, SCSP pitch, body sectors and audio lead |
-| 40 | Four 16-bit window edges `x0 y0 x1 y1`, with the right and bottom edges exclusive |
-| 48 | 32-bit initial sector count, zero selects the original 80 sectors |
-| 52 | 32-bit zero-chroma flag, zero selects ordinary colour decoding |
-| 2,048 | 256 grayscale words, each `00 BB GG RR` |
-| 3,072 | Six luma books followed by two colour books, 256 patches of 16 bytes per book |
-| 36,864 | Picture chunks begin at sector 18. Pad the last sector with zeros |
+The [muxer](../demos/video/tools/mux.py) writes the stream. The [portable C decoder](../demos/video/tests/reference.c) reconstructs both index planes. The [Python reader](../demos/video/tests/svid.py) applies the display tables and decodes the sound.
 
-Offsets 48 and 52 use previously zero-filled space. Existing v2 samples decode with the default settings. Use the current player for streams that depend on a larger preload or the new rates.
+### File layout
 
-Each chunk begins with a 32-bit total size, 16-bit flags and a 16-bit audio length. Bit zero introduces a new 1,024-byte colour palette and 256 lift bytes. The first chunk always supplies these tables. Audio follows, then the picture. Each stereo block occupies `samples_per_frame + 8` bytes, with one predictor and index per channel. The first chunk carries five blocks. Later chunks carry one each. Only the end of the entire stream needs silent lookahead. A chunk must be word aligned and smaller than the 24-sector mirror.
+One sector holds 2,048 bytes. The first 18 sectors contain the header and the tables shared by every picture. The file length is exactly `(18 + body_sectors) × 2048`.
 
-A picture begins with fourteen 16-bit row offsets relative to the start of the offset table. The first is 28. Each row must produce exactly twenty blocks. Read the following opcodes as hexadecimal.
+| Offset | Bytes | Field | Value or meaning |
+|---:|---:|---|---|
+| 0 | 4 | Magic | ASCII `SVID` |
+| 4 | 4 | Version | 2 |
+| 8 | 4 | Raster | Two 16-bit words, 320 then 224 |
+| 12 | 4 | `fps` | Integer pictures per second |
+| 16 | 4 | `frames` | Number of pictures, at least one |
+| 20 | 4 | `rate` | Stereo sample rate per channel in Hz, `fps × spf` |
+| 24 | 4 | `spf` | Samples per picture per channel |
+| 28 | 4 | `pitch` | Initial SCSP pitch register value, zero extended |
+| 32 | 4 | `body_sectors` | Sector count after the fixed 18 sectors |
+| 36 | 4 | `lead` | Four audio blocks of lookahead |
+| 40 | 8 | Window | Four 16-bit edges `x0 y0 x1 y1`, with `0 ≤ x0 < x1 ≤ 320` and `0 ≤ y0 < y1 ≤ 224` |
+| 48 | 4 | `preload` | Zero selects 80 sectors. Explicit values range from 80 to 256 |
+| 52 | 4 | `zero_chroma` | 0 for general decoding, 1 guarantees every reconstructed colour index is zero |
+| 56 | 1,992 | Reserved | Write zeros |
+| 2,048 | 1,024 | Grayscale palette | 256 words `00 BB GG RR` with equal R, G and B |
+| 3,072 | 32,768 | Patch books | Six luma books numbered 0–5 followed by two colour books numbered 6–7 |
+| 35,840 | 1,024 | Reserved | Write zeros |
+| 36,864 | Variable | Body | Exactly `frames` consecutive picture chunks followed by zero padding to the next sector boundary |
 
-| Byte | Meaning |
+Offsets 48 and 52 occupy previously reserved space. Old streams with both words zero select the original preload and general decoder. A zero colour index still selects palette entry zero and its lift. Decode all pixels before masking the display to `[x0,x1) × [y0,y1)`. A decoder should use the grayscale table stored in the file. The equation in [One pixel](#one-pixel) describes how this encoder constructs it.
+
+### Playback profiles
+
+These four combinations match [the player’s header checks](../demos/video/src/player.c) and the pitch values produced by the muxer. A profile defines the recorded cadence. The console supplies the independent display clock.
+
+| fps | spf | Hz per channel | SCSP pitch | Bytes per stereo block |
+|---:|---:|---:|---:|---:|
+| 15 | 2,304 | 34,560 | `0x7A45` | 2,312 |
+| 24 | 1,344 | 32,256 | `0x79DA` | 1,352 |
+| 25 | 1,360 | 34,000 | `0x7A2B` | 1,368 |
+| 30 | 1,152 | 34,560 | `0x7A45` | 1,160 |
+
+The Saturn schedules picture `i` relative to the first presentation field. Use a wide product so long movies preserve the phase.
+
+```text
+clock = 3920754 on NTSC or 3271557 on PAL
+step  = floor(clock / fps)
+field = first_field + floor((i × step + 32768) / 65536)
+```
+
+### Picture chunk
+
+Read an 8-byte header, any new tables, the indicated audio bytes and finally the coded picture. There are no gaps between chunks. The size includes the header and any alignment padding.
+
+| Relative offset | Bytes | Meaning |
+|---:|---:|---|
+| 0 | 4 | Total size, a multiple of 4 strictly less than 49,152 |
+| 4 | 2 | Flags, either 0 to reuse the preceding tables or 1 to replace them before this picture |
+| 6 | 2 | Audio byte count |
+| 8 | 0 or 1,280 | If flags equal 1, read 256 colour words `00 BB GG RR` followed by 256 one-byte lifts |
+| `8 + 1280 × flags` | Audio byte count | Contiguous stereo blocks |
+| After audio | Remaining bytes | Row offset table, row data and up to three zero bytes |
+
+The first picture must supply tables. Each later replacement starts a scene. The encoder writes an all-intra picture there and forbids references across the boundary. In particular, the next picture cannot reuse a block from two pictures ago. A table change does not reset picture parity or restart the audio. At every use of colour code `c`, enforce `lift[c] ≤ min(127, Y)`.
+
+### Stereo IMA ADPCM
+
+Concatenate the audio portions in picture order. The first chunk carries five blocks and every subsequent chunk carries one. The soundtrack contains exactly `frames` blocks. Discard the four remaining lookahead blocks when exporting audio. The current muxer zero-fills these blocks. Readers must tolerate nonzero lookahead in older files. For example, `BUNNY24.VID` contains 724 blocks and block 720 is nonzero, even though the last picture corresponds to block 719.
+
+Each block holds the complete left channel followed by the complete right channel. Each channel has a signed 16-bit predictor, a one-byte IMA step index in 0–88, one zero byte and `spf / 2` data bytes. Reload the state at the start of each channel block. The predictor seeds the decoder. **The first high nibble produces sample zero.** Decode high nibble then low nibble throughout.
+
+For each nibble `k`, use the 89-entry [IMA step table](../demos/video/encoder/adpcm.c) and integer shifts. The 68000 limits the magnitude before applying the sign.
+
+```text
+s = steps[index]
+d = s >> 3
+if k & 4, add s to d
+if k & 2, add (s >> 1) to d
+if k & 1, add (s >> 2) to d
+d = min(d, 32767)
+predictor = clamp(predictor + (−d if k & 8 else d), −32768, 32767)
+index = clamp(index + [−1, −1, −1, −1, 2, 4, 6, 8][k & 7], 0, 88)
+emit predictor
+```
+
+### Rows and block commands
+
+Each picture begins with fourteen strictly increasing 16-bit offsets relative to the first byte of this table. The first offset is 28. A row ends at the next offset, or at the chunk end for row 13. Consume exactly twenty 16 × 16 luma blocks from left to right, each with its corresponding 8 × 8 colour block. Only the last row may have alignment padding.
+
+Keep two reconstructed reference pictures, each containing 320 × 224 luma bytes and 160 × 112 colour bytes. For picture `i`, write into slot `i & 1` and predict from the other slot. The destination still contains picture `i − 2` wherever no new data has been written. Both references store **indices before lift subtraction**. Each row starts with saved motion vector `(0, 0)`.
+
+Read one opcode byte at a time. The digits below are hexadecimal. A run cannot cross the end of the row. Whenever a square is split into four, visit top left, top right, bottom left and bottom right, in that order.
+
+| Byte | Operation and immediate operands |
 |---|---|
-| `0n` | Keep `n + 1` blocks from two pictures ago |
-| `1n` | Copy `n + 1` blocks from the previous picture |
-| `2q`, `3q` | Reuse the row’s last motion vector for one 16 × 16 block, initially (0, 0) |
-| `4q`, `5q` | Read a signed pair of bytes for a new 16 × 16 vector in half-pixel units |
-| `6q`, `7q` | Read four vectors, one for each 8 × 8 quarter |
-| `8q`, `9q` | Intra block with sixteen flat 4 × 4 luma values |
+| `0n` | Retain `n + 1` blocks already in the destination |
+| `1n` | Copy `n + 1` collocated blocks from the preceding picture |
+| `2q`, `3q` | Predict one 16 × 16 block with the saved vector |
+| `4q`, `5q` | Read and save one vector, then predict one 16 × 16 block |
+| `6q`, `7q` | Read one vector for each 8 × 8 quarter. Save the fourth vector |
+| `9q` | Intra. Read sixteen luma bytes, four per 8 × 8 quarter. Each fills a 4 × 4 square. A colour descriptor of `FF` is required after any luma corrections |
 
-For a predicted or intra block, `q` marks luma quarters with corrections, most significant bit first. Each selected quarter carries four two-bit counts. Count three reads its length from a shared extra byte in the range 3–6. The patch numbers follow, using the finest requested stages in coarse-to-fine order. An odd high nibble adds a colour descriptor. Each colour quarter can keep the prediction, use the fine patch, use both patches, or start from a flat code and apply the coarse patch.
+Runs have no further operands. Only explicit vectors update the saved vector. Reject `8q` because it omits the colour descriptor required by an intra block. Values `A0`–`FF` are invalid opcodes.
+
+### Motion and rounding
+
+A vector is two signed 8-bit values `dx, dy` in half-luma-pixel units. For a predicted square of side `n` at luma origin `(x,y)`, form `u = 2x + dx` and `v = 2y + dy`. Require `0 ≤ u ≤ 2(320 − n)` and `0 ≤ v ≤ 2(224 − n)`. Sample the preceding picture at integer origin `(floor(u/2), floor(v/2))` with the same fractional phase throughout the square.
+
+Let `a` be a luma sample there, `b` its right neighbour, `c` the one below and `d` the lower-right sample. Read only neighbours needed by the phase. All divisions below round down.
+
+| `u & 1` | `v & 1` | Luma result |
+|---:|---:|---|
+| 0 | 0 | `a` |
+| 1 | 0 | `(a + b + (i & 1)) / 2` |
+| 0 | 1 | `(a + c + (i & 1)) / 2` |
+| 1 | 1 | `((a + b) / 2 + (c + d) / 2 + 1) / 2` |
+
+Copy a square of `n/2` colour indices per side from `(floor((u + 2)/4), floor((v + 2)/4))`, with no interpolation.
+
+### Corrections
+
+After prediction or intra fill, decode luma corrections first. Then read colour corrections if bit 4 of the opcode is set.
+
+1. **Luma mask.** The low nibble `q` selects the four 8 × 8 quarters, most significant bit first. Each set bit introduces one descriptor byte for that quarter. Its four two-bit fields, high pair first, give the patch counts for four 4 × 4 squares.
+2. **Luma counts.** If any field is 3, read one extra byte in 3–6 immediately after the descriptor. It replaces every 3 in that descriptor. For count `m` consume `m` one-byte patch indices, one from each book `6 − m` through 5 in order. A zero count consumes nothing. Finish this quarter before reading the next descriptor.
+3. **Colour.** If present, read one descriptor byte containing four two-bit fields, high pair first, one per 4 × 4 colour quarter. An absent descriptor acts as zero. Consume the operands for each quarter in order.
+
+| Colour field | Bytes consumed | Result |
+|---:|---:|---|
+| 0 | 0 | Keep the prediction |
+| 1 | 1 | Apply the index from book 7 |
+| 2 | 2 | Apply a book 6 index then a book 7 index |
+| 3 | 2 | Fill with the first byte, then use the second byte as a book 6 index |
+
+Book `b` and index `j` select 16 bytes starting at file offset `3072 + 4096 × b + 16 × j`. Each patch has four rows. For each row, add the patch and destination as **big-endian 32-bit integers modulo 2³²**. Carries between bytes within a row are significant. For example, `10 20 30 FF` plus `00 00 00 01` becomes `10 20 31 00`. Keep this arithmetic separate from the later lift subtraction, where a borrow would be a coding error.
+
+### Check a decoder
+
+The first eight chunk bytes of [BUNNY24.VID](../demos/video/movies/BUNNY24.VID) at offset 36,864 are `00 00 3B FC 00 01 1A 68`. They specify 15,356 bytes total, a new table and 6,760 bytes of sound. The picture begins at byte 44,912. Its first two row offsets are 28 and 548. In hexadecimal, the first command `90` supplies sixteen `10` luma bytes, followed by `FF` and four copies of `A9 30`. The next chunk starts at byte 52,220.
+
+For a whole-stream check, compare both columns of [the release hashes](../demos/video/tests/frames.sha256). For the first hash, append each full luma plane and then its colour plane in row-major order, with no row padding. For the second, append each displayed 320 × 224 picture once in packed RGB order, including the black bars. Exclude field repetitions, the performance meter and the final hold. [The test guide](../demos/video/tests/README.md) covers the separate timing checks.
 
 ## Long movies
 
