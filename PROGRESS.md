@@ -63,3 +63,9 @@
 - Documented [ChromaLift](software/chromalift.md) with the two VDP2 layers, the calculation for a real pixel, the SVID v2 layout and the [offline inspector](demos/video/watch.html).
 - Added [15, 24, PAL 25 and 30 fps profiles](demos/video/README.md#quick-profiles), joint palette and lift fitting, grayscale decoding and continuous audio across separately encoded spans.
 - Published [five self-playing disc images and captures](demos/video/README.md#watch-or-play). [Playback checks](demos/video/tests/README.md) cover both video standards, sound timing, reference pixels and deliberately slower SH-2 decoding. Physical console tests remain open.
+
+## 2026-12-29
+
+- Added a [dual SH-2 job scheduler](demos/scheduler/README.md): a lock-free two-ended job queue in cache-through work RAM, SINIT wake-up for a sleeping slave, cache purge rules and a self-checking test disc ([checksums](demos/scheduler/SHA256SUMS)).
+- Beetle Saturn with full cache emulation: 2,048-vertex transform 19.31 → 9.91 ms (1.95×), uneven Mandelbrot rows 496.8 → 249.5 ms (1.99×; a fixed half split gives 382.4 ms), about 180 cycles per job, and 455,540 random jobs with none missed or run twice. Physical console tests remain open.
+- Added [dual SH-2 notes](reverse-engineering/quirks.md#dual-sh-2): the slave's blanking interrupt levels, bus cost of spinning on cache-through memory, and SH-2 `TAS.B` versus the 68EC000 prohibition.

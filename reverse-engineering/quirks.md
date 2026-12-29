@@ -49,6 +49,14 @@ Mednafen was 28% faster than the console in a pure-computation test. Advice from
 
 An HBLANK SCU DMA slows the CPUs more on console: 25% longer with 160 values per line and 63% with 320, versus 16% and 30% in the emulator.
 
+## Dual SH-2
+
+- The slave's interrupt lines carry VDP2 blanking from the SCU: level 2 during H-blank and level 6 during V-blank, held for the whole blanking period (Mednafen/Beetle `scu.inc`). A slave that unmasks interrupts (SR mask 0) with an empty handler re-enters it after every instruction while blanking lasts. A cached loop ran 7.8× slower on the slave in Beetle until the mask went to 14 with the FRT interrupt at 15. (measured in Beetle, not checked on console)
+- A CPU spinning on a cache-through word slows the other CPU's bus work. In Beetle a tight flag poll on the master stretched a 19.6 ms slave transform to 20.3 ms. Spinning about 32 NOPs inside the cache between reads removed the difference. (measured in Beetle)
+- `TAS.B` on the SH-2s is what Sega's own BIOS uses for master/slave semaphores (`SYS_TASSEM`). The manuals call it atomic. The "TAS is prohibited" notes refer to the 68EC000 sound CPU. Beetle runs `TAS.B` as a bus-locked read that bypasses the cache. (documented, not checked on console)
+
+Scheduler built on these findings: [`demos/scheduler`](../demos/scheduler/README.md).
+
 See also [`hardware/sh2.md`](../hardware/sh2.md) and [`hardware/sh2/cache.md`](../hardware/sh2/cache.md).
 
 ## CD, SCSP, and Yabause-family emulators
