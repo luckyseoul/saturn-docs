@@ -1,0 +1,261 @@
+--- a/demos/video/src/player.c
++++ b/demos/video/src/player.c
+@@ -1,5 +1,13 @@
+ // ChromaLift. VDP2 adds full-resolution lifted luma and half-resolution colour.
+ #include "player.h"
++#ifndef MODE
++#define MODE 0 // 0 as shipped (rows from both ends), 1 rows split 7/7, 2 tuned by bytes, 3 tuned by last frame, 4 scheduler
++#endif
++#if MODE == 4
++#include "sched.h"
++#endif
++#define CPUID (*(volatile u32 *)(CHIP + 0x340)) // on-chip RAM: private to each CPU
++#define LIFTSEEN (*(volatile u32 *)(CHIP + 0x344))
+ 
+ typedef struct {
+     u32 due;
+@@ -83,8 +91,45 @@
+ #endif
+ }
+ 
++// Every mode times each block row the same way on the CPU that decodes it.
++static inline void trow(const Frame *f, int r, int cpu) {
++    int t = ticks();
++    row(f, r);
++    int d = (ticks() - t) & 65535;
++    JOB->rowt[r] = d;
++    JOB->busy[cpu] += d;
++    JOB->nr[cpu]++;
++}
++#if MODE == 4
++static Frame cx;
++static u8 liftcopy[256] __attribute__((aligned(4)));
++static u32 liftver;
++static void rowjob(void *ctx, int a, int b) {
++    (void)ctx;
++    int cpu = CPUID;
++    if (cpu) {
++        IO8(0xfffffe16) = 1; // sched_slave_main leaves the slave FRT at clock/8
++        u32 v = *(volatile u32 *)NOCACHE(&liftver);
++        if (v != LIFTSEEN) {
++            int t = ticks();
++            lift_table(liftcopy);
++            LIFTSEEN = v;
++            JOB->busy[1] += (ticks() - t) & 65535;
++        }
++    }
++    for (int r = a; r < b; r++)
++        trow(&cx, r, cpu);
++}
++#endif
++
+ void worker(void) {
+     IO8(0xfffffe16) = 1;
++    CPUID = 1;
++#if MODE == 4
++    LIFTSEEN = 0;
++    JOB->alive = 1;
++    sched_slave_main();
++#endif
+     u32 seen = 0;
+     JOB->alive = 1;
+     for (;;) {
+@@ -95,8 +140,12 @@
+         int t = ticks(), n = 0;
+         purge();
+         Frame f = *(Frame *)&JOB->f;
+-        if (JOB->lift)
++        if (JOB->lift) {
++            int tl = ticks();
+             lift_table((const u8 *)JOB->lift);
++            JOB->busy[1] += (ticks() - tl) & 65535;
++        }
++#if MODE == 0
+         for (int r = MBH - 1; r >= 0; r--) {
+             JOB->srow = r;
+             if (JOB->mrow >= r) {
+@@ -104,9 +153,15 @@
+                 break;
+             }
+             JOB->sown = r;
+-            row(&f, r);
++            trow(&f, r, 1);
+             n++;
+         }
++#else
++        for (int r = MBH - 1; r >= JOB->cut; r--) {
++            trow(&f, r, 1);
++            n++;
++        }
++#endif
+         JOB->rows = n;
+         JOB->ticks = (ticks() - t) & 65535;
+         JOB->done = seen;
+@@ -167,6 +222,69 @@
+     return first_field + (u32)(((unsigned long long)frame * fpf + 0x8000) >> 16);
+ }
+ 
++// Static splits: the master decodes rows [0, cut) after the sound blocks, the slave [cut, MBH) at once.
++static u32 last_t[MBH], last_b[MBH], last_head;
++static int have_last;
++static void row_bytes(const Frame *f, u32 vbytes, u32 *b) {
++    const u16 *off = (const u16 *)f->video;
++    for (int r = 0; r < MBH; r++)
++        b[r] = (r + 1 < MBH ? off[r + 1] : vbytes) - off[r];
++}
++static int best_cut(const s32 *cost, s32 head) {
++    s32 total = 0, m = head, best = MBH / 2, worst = 0x7fffffff;
++    for (int r = 0; r < MBH; r++)
++        total += cost[r];
++    for (int c = 0; c <= MBH; c++) { // m = head + rows below c, total - (m - head) = slave
++        s32 sl = total - (m - head), w = m > sl ? m : sl;
++        if (w < worst)
++            worst = w, best = c;
++        if (c < MBH)
++            m += cost[c];
++    }
++    return best;
++}
++static int split(const Frame *f, u32 vbytes) {
++    (void)f, (void)vbytes;
++#if MODE == 1
++    return MBH / 2;
++#elif MODE == 2 || MODE == 3
++    if (!have_last)
++        return MBH / 2;
++    s32 cost[MBH];
++#if MODE == 3
++    for (int r = 0; r < MBH; r++) // last frame's time for the same row
++        cost[r] = last_t[r];
++#else
++    // ticks = a * bytes + b per row, fitted to last frame's rows (least squares, fixed point)
++    u32 b[MBH];
++    long long sb = 0, st = 0, sbb = 0, sbt = 0;
++    for (int r = 0; r < MBH; r++) {
++        sb += last_b[r], st += last_t[r];
++        sbb += (long long)last_b[r] * last_b[r], sbt += (long long)last_b[r] * last_t[r];
++    }
++    long long den = MBH * sbb - sb * sb, a16 = den ? ((MBH * sbt - sb * st) << 16) / den : 0;
++    if (a16 < 0)
++        a16 = 0;
++    long long b16 = ((st << 16) - a16 * sb) / MBH;
++    row_bytes(f, vbytes, b);
++    for (int r = 0; r < MBH; r++) {
++        long long c = (a16 * b[r] + b16) >> 16;
++        cost[r] = c < 1 ? 1 : (s32)c;
++    }
++#endif
++    return best_cut(cost, last_head);
++#else
++    return 0;
++#endif
++}
++static void learn(const Frame *f, u32 vbytes, u32 head) {
++    for (int r = 0; r < MBH; r++)
++        last_t[r] = JOB->rowt[r];
++    row_bytes(f, vbytes, last_b);
++    last_head = head;
++    have_last = 1;
++}
++
+ static void play(int lba) {
+     const int frames = hd.frames, spf = hd.spf, pal = V2(4) & 1;
+     // fields per movie frame, 16.16 (263 or 313 lines, 320 dot clock)
+@@ -235,14 +353,32 @@
+                    VERS(k ^ 1),
+                    VERS(2 + g),
+                    n + 1};
++        JOB->busy[0] = JOB->busy[1] = JOB->nr[0] = JOB->nr[1] = 0;
++        const int cut = split(&f, size - 8 - flags * 1280 - ab);
++        (void)cut;
++#if MODE == 4
++        if (lift) {
++            for (int i = 0; i < 256; i++)
++                liftcopy[i] = lift[i];
++            *(volatile u32 *)NOCACHE(&liftver) = liftver + 1;
++        }
++        cx = f;
++        for (int r = 0; r < MBH; r++)
++            sched_submit(rowjob, 0, r, r + 1);
++#else
+         JOB->mrow = JOB->sown = -1;
+         JOB->srow = MBH;
++        JOB->cut = cut;
+         JOB->f = f;
+         JOB->lift = (u32)lift;
+         JOB->go++;
++#endif
+         for (int a = ab / (spf + 8); a > 0; a--, p += spf + 8)
+             snd_block(p);
+-        int t1 = ticks(), own = 0;
++        int t1 = ticks();
++#if MODE == 4
++        sched_wait_all();
++#elif MODE == 0
+         for (int r = 0; r < MBH; r++) {
+             int other;
+             JOB->mrow = r;
+@@ -251,13 +387,20 @@
+             while (other == r && JOB->sown != r); // both want this row: the second CPU decides
+             if (other <= r)
+                 break;
+-            row(&f, r);
+-            own++;
++            trow(&f, r, 0);
+         }
++#else
++        for (int r = 0; r < cut; r++)
++            trow(&f, r, 0);
++#endif
+         int t2 = ticks();
++#if MODE != 4
+         while (JOB->done != JOB->go) {
+         }
++#endif
+         int t3 = ticks();
++        const int own = JOB->nr[0];
++        learn(&f, size - 8 - flags * 1280 - ab, (t1 - t0) & 65535);
+         if (pad() & 0x20)
+             meter ^= 1, clean = PAGES;
+         // Keep the meter and its restore pass inside the luma bitmap even
+@@ -276,7 +419,8 @@
+                 }
+             clean--;
+         }
+-        int bm = (t2 - t0) & 65535, bs = JOB->ticks;
++        int bm = JOB->busy[0], bs = JOB->busy[1];
++        (void)t2;
+         m += (bm * 100 / tick - m) / 4, s += (bs * 100 / tick - s) / 4;
+         rd += size;
+         // A field can contain several completions during pre-roll. Keep four
+@@ -284,7 +428,7 @@
+         volatile u32 *sample = TRACE + 12 + (n & 3) * 4;
+         sample[0] = (t3 - t0) & 65535; // elapsed timer ticks
+         sample[1] = bm << 16 | bs;     // busy time per CPU
+-        sample[2] = ((t1 - t0) & 65535) << 16 | own << 8 | JOB->rows;
++        sample[2] = ((t1 - t0) & 65535) << 16 | own << 8 | JOB->nr[1];
+         sample[3] = wrs * 2048 - rd;
+         TRACE[5] = late;
+         TRACE[7] = n + 1 - shown; // frames in hand
+@@ -371,6 +515,10 @@
+         for (u32 a = REFC(0); a < REFC(2); a += 4)
+             IO32(a | 0x20000000) = 0;
+     TRACE[0] = 4;
++    CPUID = 0;
++#if MODE == 4
++    sched_init(SCHED_POLL); // starts the slave in the scheduler's own entry, then move it to ours
++#endif
+     smpc(3);
+     JOB->go = JOB->done = JOB->alive = 0;
+     IO32(0x26000250) = (u32)second;
+--- a/demos/video/src/player.h
++++ b/demos/video/src/player.h
+@@ -26,6 +26,8 @@
+     s32 mrow, srow; // row each CPU is asking for
+     s32 sown;       // row the second CPU has settled on
+     u32 lift, ticks, rows, alive;
++    s32 cut;                 // static modes: the slave decodes rows [cut, MBH)
++    u32 rowt[16], busy[2], nr[2]; // A/B instrumentation, same in every mode
+     Frame f;
+ } Job;
+ 

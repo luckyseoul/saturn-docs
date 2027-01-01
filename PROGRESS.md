@@ -69,3 +69,8 @@
 - Added a [dual SH-2 job scheduler](demos/scheduler/README.md): a lock-free two-ended job queue in cache-through work RAM, SINIT wake-up for a sleeping slave, cache purge rules and a self-checking test disc ([checksums](demos/scheduler/SHA256SUMS)).
 - Beetle Saturn with full cache emulation: 2,048-vertex transform 19.31 → 9.91 ms (1.95×), uneven Mandelbrot rows 496.8 → 249.5 ms (1.99×; a fixed half split gives 382.4 ms), about 180 cycles per job, and 455,540 random jobs with none missed or run twice. Physical console tests remain open.
 - Added [dual SH-2 notes](reverse-engineering/quirks.md#dual-sh-2): the slave's blanking interrupt levels, bus cost of spinning on cache-through memory, and SH-2 `TAS.B` versus the 68EC000 prohibition.
+
+## 2027-01-01
+
+- Tested the [dual SH-2 scheduler](demos/scheduler/README.md#real-workloads-it-does-not-pay-for-itself) beyond synthetic loads, in Beetle: a crowd-runner prototype, a [real-workload benchmark disc](demos/scheduler/realworld/README.md) (3D scene, skinned characters, particle bursts, FMV beside a scene) and the [ChromaLift player](demos/scheduler/chromalift-ab/README.md). A tuned static split matched or beat it everywhere but FMV decode beside game work (+7.3%); inside ChromaLift it was 0.4 to 1.4% slower than the player's own meet-in-the-middle row split. Outputs were identical in every mode.
+- Added a guide to [which split to use](demos/scheduler/README.md#which-split-to-use) and a summary to the [dual SH-2 notes](reverse-engineering/quirks.md#dual-sh-2). Physical console tests remain open.

@@ -128,7 +128,7 @@ Curated **offline** collection of Sega Saturn engineering specs, programmer guid
 
 ## Software
 - [ChromaLift video decoding](software/chromalift.md) — dual SH-2 prediction, VDP2 additive colour and stereo ADPCM
-- [Dual SH-2 job scheduler](demos/scheduler/README.md) — lock-free work sharing between the master and slave, 1.95× to 1.99× in Beetle
+- [Dual SH-2 job scheduler](demos/scheduler/README.md) — lock-free work sharing between the master and slave, 1.95× to 1.99× in Beetle; on real workloads a tuned static split does as well, with a guide to [which split to use](demos/scheduler/README.md#which-split-to-use)
 - [Ray tracing on Saturn](software/ray-tracing.md) — XL2’s BSP visibility tests and dynamic vertex shadows
 - [VDP2 textured 3D maze](software/vdp2-maze.md) — Johannes Fetz / Jo Engine, 60 FPS; walls are an RBG0 bitmap (Dec 2026)
 - [VDP2 ray tracing](software/vdp2-ray-tracing.md) — Jo Engine paper: precomputed `.RAY` coefficients drawn by the VDP2 at 60 FPS
@@ -189,4 +189,4 @@ Yuma Ohgami (大神祐真), circle へにゃぺんて, https://yuma.ohgami.jp/. 
 
 Further reading (overview; no extra technical detail confirmed): [`A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf`](files/community-jp/A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf) — https://yuma.ohgami.jp/A-Book-Based-on-a-Monologue-About-the-Sega-Saturn.pdf
 
-Last updated 2026-12-29 — dual SH-2 job scheduler with a test disc and Beetle measurements.
+Last updated 2027-01-01 — dual SH-2 scheduler tested on real workloads and inside ChromaLift, with a guide to choosing a split.
